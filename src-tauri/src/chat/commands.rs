@@ -234,6 +234,7 @@ pub async fn chat_spawn(
     // The chat this side chat forked from, carried on every spawn and resume so
     // the read-only lock is back before the child starts.
     side_of: Option<String>,
+    restart: Option<bool>,
     on_event: Channel<serde_json::Value>,
 ) -> Result<SpawnResult, String> {
     let chats = state.inner().0.clone();
@@ -253,6 +254,7 @@ pub async fn chat_spawn(
         background: background.unwrap_or(false),
         spawner,
         side_of,
+        restart: restart.unwrap_or(false),
     };
     crate::exec::blocking("chat_spawn", move || chats.spawn_webview(req, on_event)).await
 }
@@ -277,6 +279,8 @@ pub struct SpawnRequest {
     pub spawner: Option<String>,
     #[serde(default)]
     pub side_of: Option<String>,
+    #[serde(default)]
+    pub restart: bool,
 }
 
 // A side chat is a person's question, never an unattended worker.
@@ -305,6 +309,7 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
         background,
         spawner,
         side_of,
+        restart,
     } = req;
     let adapter = agents::find(&agent_id).ok_or_else(|| format!("unknown agent {agent_id}"))?;
     let side = match &side_of {
@@ -329,6 +334,7 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
     // already ours, and re-claiming would report `AlreadyMineFocus` and refuse to
     // rewire the tab that is asking.
     let live = host.is_live(&session_id);
+    let restarting = live && restart;
 
     // **A remount rewires and stops.** Everything below builds a *new* capture
     // bridge, and the running child cannot be told about it: the socket path it
@@ -336,7 +342,7 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
     // the process. Falling through would install a second server, tear the live
     // one down, and leave the child talking to a socket that had just been shut
     // down - every diff silently lost for the rest of the session.
-    if live {
+    if live && !restart {
         let spawned = host.spawn(
             &session_id,
             &tab_id,
@@ -372,7 +378,12 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
     // the removal guard reads. The transcript is looked up only when there is
     // one to look up: a fresh session has no file and no opinion to overrule.
     let home = crate::topic_home::launch_for(&crate::topics::Store::default_location(), &cwd);
-    let extra_dirs = with_member_roots(extra_dirs, home.as_ref());
+    let mut extra_dirs = with_member_roots(extra_dirs, home.as_ref());
+    for dir in host.granted_dirs(&session_id) {
+        if !extra_dirs.contains(&dir) {
+            extra_dirs.push(dir);
+        }
+    }
 
     let source = fork_from.as_deref().unwrap_or(session_id.as_str());
     let found = (resume || fork_from.is_some())
@@ -381,7 +392,9 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
     let profile_id = resolve_profile(profile.as_deref(), found.as_ref().map(|t| t.profile.as_str()))?;
     let profile_env = crate::accounts::profile_env(&adapter, &crate::accounts::load(), Some(&profile_id))?;
 
-    let ownership = {
+    let ownership = if restarting {
+        ClaimOutcome::Granted { contested: false }
+    } else {
         let want = Claim {
             surface: Surface::Chat,
             tab_id: tab_id.clone(),
@@ -518,7 +531,7 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
     // inherits this without a line of code.
     let mirror =
         matches!(chat.transport, ChatTransport::Acp).then(|| Arc::new(Mirror::at(acp_sessions::log_path(&session_id))));
-    let spawned = host.spawn(&session_id, &tab_id, emit, spec, mirror, move || {
+    let make = move || {
         make_transport(
             transport,
             &id_for_factory,
@@ -529,7 +542,12 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
             fork_for_factory.clone(),
             mode_pin.clone(),
         )
-    });
+    };
+    let spawned = if restarting {
+        host.restart(&session_id, &tab_id, emit, spec, make)
+    } else {
+        host.spawn(&session_id, &tab_id, emit, spec, mirror, make)
+    };
     let spawned = match spawned {
         Ok(s) => s,
         Err(e) => {

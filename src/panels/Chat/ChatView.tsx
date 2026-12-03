@@ -293,6 +293,8 @@ type CheckpointFile = { path: string; shared_with?: string[]; unattributed?: boo
  */
 const FIRST_SEND_DEADLINE_MS = 60_000;
 
+type Launch = "start" | "reconnect" | "restart";
+
 /** Events that only change what the transcript draws. Their side effects read
  *  the event and never the state, so a hidden chat can apply them late. */
 const RENDER_ONLY = new Set<ChatEvent["type"]>([
@@ -746,6 +748,7 @@ export default function ChatView(props: {
   // arguments. Held out here so the connection control can reach it without
   // lifting the whole event pipeline out of the closure it belongs in.
   let reconnect: (() => void) | undefined;
+  let restartChild: (() => void) | undefined;
   let connectFirst: (() => void) | undefined;
   const [wired, setWired] = createSignal(false);
 
@@ -1156,10 +1159,11 @@ export default function ChatView(props: {
      * session exists on disk by then, and starting it fresh would silently
      * abandon the transcript the panel is still showing.
      */
-    function connect(opts: { reconnect: boolean }) {
+    function connect(how: Launch) {
+      const reconnecting = how !== "start";
       // A reconnect re-attaches to a child that is already running, so only a
       // start answers to the rows the project allows.
-      const refused = opts.reconnect ? null : agentRefusal(props.cwd, props.agentId, props.profile);
+      const refused = reconnecting ? null : agentRefusal(props.cwd, props.agentId, props.profile);
       if (refused) {
         const message = `${refused}.`;
         edit((s) =>
@@ -1199,20 +1203,19 @@ export default function ChatView(props: {
             tabId: props.tabId,
             agentId: props.agentId,
             cwd: props.cwd,
-            resume: opts.reconnect ? true : props.resume,
+            resume: reconnecting ? true : props.resume,
             // A reconnect keeps the tab's account for the same reason it keeps
             // its session: it is re-attaching to the conversation that is
             // already there, not choosing where to start a new one.
             profile: props.profile,
             // A reconnect is not a fork: the fork already happened, and asking
             // for one again would branch the session a second time.
-            forkFrom: opts.reconnect ? null : (props.forkFrom ?? null),
+            forkFrom: reconnecting ? null : (props.forkFrom ?? null),
             // The draft's pick, as argv. A reconnect re-attaches to a session
             // that already has these in force, so re-asserting them would be
             // Tori overriding whatever the conversation switched to since.
-            model: opts.reconnect ? null : opening.model,
-            mode: opts.reconnect ? null : opening.mode,
-            effort: opts.reconnect ? null : opening.effort,
+            ...launchPick(how),
+            restart: how === "restart",
             extraDirs,
             // Carried at spawn as well as reported by the effect below, because
             // a session restored into a background tab would otherwise stream
@@ -1263,10 +1266,14 @@ export default function ChatView(props: {
       // that is already under way. A failed spawn drops it straight back to
       // disconnected through the catch above.
       edit((s) => beginReconnect(s));
-      untrack(() => connect({ reconnect: true }));
+      untrack(() => connect("reconnect"));
+    };
+    restartChild = () => {
+      edit((s) => beginReconnect(s));
+      untrack(() => connect("restart"));
     };
 
-    connectFirst = () => untrack(() => connect({ reconnect: false }));
+    connectFirst = () => untrack(() => connect("start"));
     setWired(true);
     return () => {
       gone = true;
@@ -2334,6 +2341,32 @@ export default function ChatView(props: {
   const offered = () => capabilitiesFor(shownModel(), chatConfig(), liveModes());
 
   const [statusRequest, setStatusRequest] = createSignal(0);
+  const currentModel = () => {
+    const value = shownModel()?.value ?? null;
+    return value === "default" ? null : value;
+  };
+  const launchPick = (how: Launch) =>
+    how === "restart"
+      ? { model: currentModel(), mode: shownModeValue(), effort: shownEffort(state) }
+      : how === "reconnect"
+        ? { model: null, mode: null, effort: null }
+        : { model: opening.model, mode: opening.mode, effort: opening.effort };
+  // Held until the turn ends: killing the child mid-turn would cut the reply off.
+  const [restartHeld, setRestartHeld] = createSignal(false);
+  const restart = () => {
+    if (running()) {
+      setRestartHeld(true);
+      toast("This chat restarts when the current turn ends.");
+    } else restartChild?.();
+  };
+  createEffect(
+    () => restartHeld() && !running(),
+    (due) => {
+      if (!due) return;
+      setRestartHeld(false);
+      restartChild?.();
+    },
+  );
   const toast = (message: string, kind: ToastEvent["kind"] = "info") => emitWith<ToastEvent>(TOAST, { message, kind });
   const hasTurns = () => state.started && state.items.length > 0;
   const live = () => !refused() && !state.ended;
@@ -2351,6 +2384,7 @@ export default function ChatView(props: {
     }
     if (props.onForkFrom && hasTurns()) add("fork", () => props.onForkFrom!());
     if (!props.sideOf && !props.cockpit) add("resume", () => emit(SESSION_HISTORY));
+    if (live() && state.started && pickRidesArgv(chatConfig()?.transport)) add("restart", restart);
     if (props.started && !props.cockpit) {
       add("diff", () => setShowDiff(true));
       add("status", () => setStatusRequest((n) => n + 1));

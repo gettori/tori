@@ -757,6 +757,7 @@ export const COMMANDS: Command[] = [
   chatOnly("chat-diff", "Show what this session changed", { name: "diff" }),
   chatOnly("chat-plan", "Switch to plan mode", { name: "plan" }),
   chatOnly("chat-add-dir", "Give this session another folder", { name: "add-dir", hint: "[path]" }),
+  chatOnly("chat-restart", "Restart this chat's agent, keeping the conversation", { name: "restart" }),
   chatOnly("chat-status", "Show this session's account, servers and usage", { name: "status" }),
   chatOnly("chat-copy", "Copy the last reply, or the Nth latest", { name: "copy", hint: "[n]" }),
   chatOnly("chat-export", "Save this conversation as Markdown", { name: "export" }),
