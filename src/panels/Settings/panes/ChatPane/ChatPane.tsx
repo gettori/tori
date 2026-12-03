@@ -384,6 +384,19 @@ export default function ChatPane(props: PaneProps) {
 
         <Row
           {...props}
+          id="chrome"
+          label="Let chats use Chrome"
+          hint="On, new chats start with Claude in Chrome, so the agent can read and act in your own Chrome, signed in as you. Needs a claude.ai login and the Claude extension in Chrome. Background workers and side chats never get it."
+        >
+          <Switch
+            checked={settings.chatDefaults.chrome}
+            onChange={(chrome) => setChatDefaults({ chrome })}
+            aria-label="Let chats use Chrome"
+          />
+        </Row>
+
+        <Row
+          {...props}
           id="attach-long-pastes"
           label="Attach long pastes as files"
           hint="On, a paste over 30 lines or 3000 characters becomes a file chip the agent reads off disk, and the box stays readable. Off keeps every paste in the box, for when you want to point at a line of it."

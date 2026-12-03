@@ -164,6 +164,8 @@ export type ChatDefaults = {
    *  point of the surface, and how many is too many is a property of the
    *  machine and the bill rather than of Tori. */
   maxConcurrentChats: number;
+  /** Start chats with the agent's Chrome integration. */
+  chrome: boolean;
 };
 /** Binary overrides. `paths` is per adapter id; `path` is the older global
  *  shape, still honoured by the backend as a fallback.
@@ -555,6 +557,7 @@ export const DEFAULT_SETTINGS: Settings = {
     timestamps: "prompts",
     resumeAtReset: false,
     maxConcurrentChats: 4,
+    chrome: false,
   },
   budgets: {
     sessionUsd: null,

@@ -207,6 +207,7 @@ describe("every frontend setting has a field in the struct that persists it", ()
     timestamps: "prompts",
     resumeAtReset: false,
     maxConcurrentChats: 4,
+    chrome: false,
   };
   const sections: Record<string, object> = { editorDefaults: DEFAULTS, chatDefaults: CHAT };
   for (const [section, shape] of Object.entries(sections)) {
