@@ -368,6 +368,9 @@ pub struct ChatConfig {
     pub mode_args: Vec<String>,
     /// `{dir}` template, applied once per extra directory.
     pub add_dir_args: Vec<String>,
+    /// Added when the user turned Chrome on. Empty for an agent with no browser
+    /// integration, which is what hides the switch.
+    pub chrome_args: Vec<String>,
     /// Added when the folder is not a trusted project, to keep the agent from
     /// loading settings the folder ships. An agent that declares none does not
     /// start there. See `ChatConfig::trust_args`.
@@ -975,6 +978,8 @@ struct ChatToml {
     #[serde(default)]
     add_dir_args: Vec<String>,
     #[serde(default)]
+    chrome_args: Vec<String>,
+    #[serde(default)]
     untrusted_args: Vec<String>,
     #[serde(default)]
     effort_extras: Vec<ChatEffortExtra>,
@@ -1319,6 +1324,7 @@ pub(crate) fn load_adapter_str(text: &str, source: &str) -> Result<AgentAdapter,
                 effort_args: c.effort_args,
                 mode_args: c.mode_args,
                 add_dir_args: c.add_dir_args,
+                chrome_args: c.chrome_args,
                 untrusted_args: c.untrusted_args,
                 effort_extras: c.effort_extras,
                 split_model_names: c.split_model_names,

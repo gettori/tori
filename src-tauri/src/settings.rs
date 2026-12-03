@@ -416,6 +416,11 @@ pub struct ChatDefaults {
     /// to still have running.
     #[serde(default = "default_max_concurrent_chats")]
     pub max_concurrent_chats: u32,
+    /// Start chats with the adapter's `chrome_args`, so the agent can drive the
+    /// user's own Chrome. Off by default: it acts in a browser holding the user's
+    /// sign-ins.
+    #[serde(default)]
+    pub chrome: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -468,6 +473,7 @@ impl Default for ChatDefaults {
             timestamps: Timestamps::default(),
             resume_at_reset: false,
             max_concurrent_chats: default_max_concurrent_chats(),
+            chrome: false,
         }
     }
 }
@@ -1765,6 +1771,10 @@ pub fn agent_override(adapter_id: &str) -> Option<String> {
     pick_override(&agent, adapter_id)
 }
 
+pub fn chrome_in_chats() -> bool {
+    load_from(&settings_path()).chat_defaults.chrome
+}
+
 /// Whether a chat renders `AskUserQuestion` as a form.
 ///
 /// Read from disk at each call, the same way `agent_override` is, and read once
@@ -2213,6 +2223,7 @@ mod tests {
                 timestamps: Timestamps::Replies,
                 resume_at_reset: true,
                 max_concurrent_chats: 9,
+                chrome: true,
             },
             agent: Agent {
                 path: Some("/opt/claude".into()),

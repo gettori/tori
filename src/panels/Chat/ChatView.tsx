@@ -31,6 +31,7 @@ import Composer, { type ComposerHandle } from "./Composer";
 import LaneStrip, { laneLabel } from "./LaneStrip";
 import PlanCard from "./PlanCard";
 import UsageReadout from "./UsageReadout";
+import ChromeSwitch, { CHROME_SERVER, type ChromeAsked } from "./ChromeSwitch";
 import StatusStrip from "./StatusStrip";
 import ModeSelector from "./ModeSelector";
 import { lastReplies, planAsReply } from "./sideChats";
@@ -749,6 +750,7 @@ export default function ChatView(props: {
   // lifting the whole event pipeline out of the closure it belongs in.
   let reconnect: (() => void) | undefined;
   let restartChild: (() => void) | undefined;
+  const [chromeAsked, setChromeAsked] = createSignal<ChromeAsked>("unknown");
   let connectFirst: (() => void) | undefined;
   const [wired, setWired] = createSignal(false);
 
@@ -1197,13 +1199,14 @@ export default function ChatView(props: {
       const uploads = chatTier(findAdapter(props.agentId).chat?.transport).attachmentUploads.length > 0;
       const extraDirs = uploads ? attachmentsDir().then((dir) => (dir ? [dir] : [])) : Promise.resolve([]);
       void extraDirs
-        .then((extraDirs) =>
-          invoke<SpawnResult>("chat_spawn", {
+        .then((extraDirs) => {
+          const chrome = settings.chatDefaults.chrome;
+          return invoke<SpawnResult>("chat_spawn", {
             sessionId: props.sessionId,
             tabId: props.tabId,
             agentId: props.agentId,
             cwd: props.cwd,
-            resume: reconnecting ? true : props.resume,
+            resume: resumeFor(how),
             // A reconnect keeps the tab's account for the same reason it keeps
             // its session: it is re-attaching to the conversation that is
             // already there, not choosing where to start a new one.
@@ -1226,8 +1229,11 @@ export default function ChatView(props: {
             spawner: props.spawner ?? null,
             sideOf: props.sideOf ?? null,
             onEvent: channel,
-          }),
-        )
+          }).then((res) => {
+            if (res.spawned) setChromeAsked(res.spawned === "rewired" ? "unknown" : chrome ? "on" : "off");
+            return res;
+          });
+        })
         .then((res) => {
           setOwnership(res.ownership);
           // The spawner mark lands with the spawn, before any item names this session.
@@ -2345,6 +2351,10 @@ export default function ChatView(props: {
     const value = shownModel()?.value ?? null;
     return value === "default" ? null : value;
   };
+  // A turnless child writes no transcript, so a chat with no turns restarts
+  // fresh on the same id rather than resuming nothing.
+  const resumeFor = (how: Launch) =>
+    how === "start" ? props.resume : how === "reconnect" || props.resume || state.items.length > 0;
   const launchPick = (how: Launch) =>
     how === "restart"
       ? { model: currentModel(), mode: shownModeValue(), effort: shownEffort(state) }
@@ -2370,6 +2380,19 @@ export default function ChatView(props: {
   const toast = (message: string, kind: ToastEvent["kind"] = "info") => emitWith<ToastEvent>(TOAST, { message, kind });
   const hasTurns = () => state.started && state.items.length > 0;
   const live = () => !refused() && !state.ended;
+  // A claude.ai plan is what the CLI's own `/chrome` requires; the org policy it
+  // also checks is not readable from here, so a refusal shows as no server.
+  const chromeOffered = () =>
+    !props.sideOf &&
+    live() &&
+    pickRidesArgv(chatConfig()?.transport) &&
+    (chatConfig()?.chrome_args?.length ?? 0) > 0 &&
+    !!state.account?.subscriptionType;
+  const chromeServer = () => state.mcpServers.find((s) => s.name === CHROME_SERVER);
+  const setChrome = (on: boolean) =>
+    saveSettings({ ...settings, chatDefaults: { ...settings.chatDefaults, chrome: on } }).then(restart, (e) =>
+      toast(String(e), "error"),
+    );
   const toriActions = (): ToriAction[] => {
     const out: ToriAction[] = [];
     const add = (name: string, run: (args: string) => void) => out.push({ name, run });
@@ -2385,6 +2408,7 @@ export default function ChatView(props: {
     if (props.onForkFrom && hasTurns()) add("fork", () => props.onForkFrom!());
     if (!props.sideOf && !props.cockpit) add("resume", () => emit(SESSION_HISTORY));
     if (live() && state.started && pickRidesArgv(chatConfig()?.transport)) add("restart", restart);
+    if (chromeOffered()) add("chrome", () => setStatusRequest((n) => n + 1));
     if (props.started && !props.cockpit) {
       add("diff", () => setShowDiff(true));
       add("status", () => setStatusRequest((n) => n + 1));
@@ -2874,6 +2898,15 @@ export default function ChatView(props: {
               }
               footer={
                 <>
+                  <Show when={chromeOffered()}>
+                    <ChromeSwitch
+                      server={chromeServer()}
+                      serversReported={state.started}
+                      asked={chromeAsked()}
+                      restarting={restartHeld() || connectionHealth(state) === "connecting"}
+                      onChange={setChrome}
+                    />
+                  </Show>
                   <UsageReadout summary={usageSummary({ ...state, promptsInTranscript: promptCount() })} />
                   <SessionInfo
                     mcpServers={state.mcpServers}

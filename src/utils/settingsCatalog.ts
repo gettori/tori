@@ -751,6 +751,12 @@ export const SETTINGS: SettingEntry[] = [
     hint: "A paste over 30 lines or 3000 characters becomes a file chip. Off keeps every paste in the box.",
   },
   {
+    id: "chrome",
+    section: "chat",
+    label: "Let chats use Chrome",
+    hint: "New chats start with Claude in Chrome, so the agent can act in your own Chrome. Needs a claude.ai login and the extension.",
+  },
+  {
     id: "show-plan",
     section: "chat",
     label: "Show the plan",

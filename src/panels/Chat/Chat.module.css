@@ -271,6 +271,18 @@
   display: none;
 }
 
+.chromeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tori-space-3);
+  font-size: var(--tori-text-md);
+}
+
+.chromeStatus {
+  color: var(--fg-muted);
+}
+
 .usageList {
   display: grid;
   grid-template-columns: auto 1fr;

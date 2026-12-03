@@ -467,6 +467,11 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
         effort.as_deref(),
         &extra_dirs,
     );
+    // Not for a worker nobody watches or a read-only side chat: the browser
+    // holds the user's sign-ins, and either would act there unseen.
+    if !background && side.is_none() && crate::settings::chrome_in_chats() {
+        args.extend(chat.chrome_args.iter().cloned());
+    }
     // Marked before the child starts, so its first question already reaches the
     // autopilot's watcher; `session.spawn` only learns the id after the spawn.
     if background {
