@@ -129,6 +129,7 @@ impl Served {
             "levers" => reply(host.levers(&id()?)),
             "interrupt" => reply(host.interrupt(&id()?)?),
             "set_mode" => reply(host.set_mode(&id()?, arg(p, "mode")?)?),
+            "grant_dirs" => reply(host.grant_dirs(&id()?, &arg::<Vec<String>>(p, "dirs")?)?),
             "set_model" => reply(host.set_model(&id()?, &arg::<String>(p, "model")?, arg(p, "effort")?)?),
             "set_config_option" => {
                 reply(host.set_config_option(&id()?, &arg::<String>(p, "config_id")?, arg(p, "value")?)?)

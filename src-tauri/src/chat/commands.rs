@@ -6,7 +6,7 @@
 //! [[lesson_pure_core_for_global_stores]] describes.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use tauri::ipc::Channel;
@@ -905,6 +905,58 @@ pub async fn chat_set_mode(
     mode: PermissionMode,
 ) -> Result<(), String> {
     state.0.set_mode(&session_id, mode)
+}
+
+#[tauri::command(async)]
+pub fn chat_grant_dir(
+    state: State<'_, ChatState>,
+    session_id: String,
+    cwd: String,
+    path: Option<String>,
+) -> Result<Option<String>, String> {
+    let picked = match path {
+        Some(p) => p,
+        None => match crate::config::pick_folder(Some("Choose a folder to give this chat".into()))? {
+            Some(p) => p,
+            None => return Ok(None),
+        },
+    };
+    let dir = resolve_dir(&picked, Path::new(&cwd))?;
+    state.0.grant_dirs(&session_id, std::slice::from_ref(&dir))?;
+    Ok(Some(dir))
+}
+
+fn resolve_dir(typed: &str, cwd: &Path) -> Result<String, String> {
+    let typed = typed.trim();
+    let expanded = match typed.strip_prefix("~") {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => dirs::home_dir()
+            .ok_or("no home folder")?
+            .join(rest.trim_start_matches('/')),
+        _ => cwd.join(typed),
+    };
+    let dir = expanded.canonicalize().map_err(|e| format!("{typed}: {e}"))?;
+    if !dir.is_dir() {
+        return Err(format!("{typed} is not a folder"));
+    }
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+#[tauri::command(async)]
+pub fn chat_export_markdown(markdown: String, suggested_name: String) -> Result<Option<String>, String> {
+    let quoted = suggested_name.replace('\\', "\\\\").replace('"', "\\\"");
+    let out = std::process::Command::new("osascript")
+        .args([
+            "-e",
+            &format!("POSIX path of (choose file name with prompt \"Save conversation as\" default name \"{quoted}\")"),
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || path.is_empty() {
+        return Ok(None);
+    }
+    std::fs::write(&path, markdown).map_err(|e| format!("{path}: {e}"))?;
+    Ok(Some(path))
 }
 
 /// Switch one of the agent's own configuration options, by the id it

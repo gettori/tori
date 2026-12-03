@@ -413,6 +413,8 @@ pub fn run() {
             chat::commands::chat_answer_question,
             chat::commands::chat_waiting,
             chat::commands::chat_set_mode,
+            chat::commands::chat_grant_dir,
+            chat::commands::chat_export_markdown,
             chat::side::chat_side_agents,
             chat::commands::chat_set_model,
             chat::commands::chat_set_config_option,

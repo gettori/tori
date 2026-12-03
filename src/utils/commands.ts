@@ -234,7 +234,22 @@ export type Command = {
    *  to mean anything). Still dispatched, still listed in the sheet. */
   hidden?: boolean;
   keywords?: string[];
+  slash?: SlashSpec;
 };
+
+export type SlashSpec = {
+  name: string;
+  aliases?: string[];
+  hint?: string;
+};
+
+const chatOnly = (id: string, label: string, slash: SlashSpec): Command => ({
+  id,
+  label,
+  group: "session",
+  hidden: true,
+  slash,
+});
 
 const cmd = (key: string) => (e: KeyboardEvent) =>
   e.metaKey && !e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === key;
@@ -690,6 +705,7 @@ export const COMMANDS: Command[] = [
     group: "session",
     run: () => emit(SESSION_HISTORY),
     requires: ["frontFolder"],
+    slash: { name: "resume" },
   },
   {
     id: "continue-in-chat",
@@ -734,6 +750,16 @@ export const COMMANDS: Command[] = [
     run: () => emit(STOP_READING),
     requires: ["localSpeech", "reading"],
   },
+  // Composer-only: each needs the session it was typed in, which no palette
+  // row has, so ChatView runs them and they carry no `run`.
+  chatOnly("chat-btw", "Ask a side question in a read-only copy of this chat", { name: "btw", hint: "<question>" }),
+  chatOnly("chat-fork", "Fork this chat, keeping everything up to here", { name: "fork", aliases: ["branch"] }),
+  chatOnly("chat-diff", "Show what this session changed", { name: "diff" }),
+  chatOnly("chat-plan", "Switch to plan mode", { name: "plan" }),
+  chatOnly("chat-add-dir", "Give this session another folder", { name: "add-dir", hint: "[path]" }),
+  chatOnly("chat-status", "Show this session's account, servers and usage", { name: "status" }),
+  chatOnly("chat-copy", "Copy the last reply, or the Nth latest", { name: "copy", hint: "[n]" }),
+  chatOnly("chat-export", "Save this conversation as Markdown", { name: "export" }),
 
   // --- Editor -------------------------------------------------------------
   //
@@ -1332,3 +1358,5 @@ export const COMMANDS: Command[] = [
     })),
   ),
 ];
+
+export const SLASH_COMMANDS: readonly Command[] = COMMANDS.filter((c) => c.slash);

@@ -198,6 +198,10 @@ impl Chats {
         call("set_mode", json!({ "session_id": session_id, "mode": mode }))
     }
 
+    pub fn grant_dirs(&self, session_id: &str, dirs: &[String]) -> Result<(), String> {
+        call("grant_dirs", json!({ "session_id": session_id, "dirs": dirs }))
+    }
+
     pub fn set_model(&self, session_id: &str, model: &str, effort: Option<String>) -> Result<(), String> {
         call(
             "set_model",

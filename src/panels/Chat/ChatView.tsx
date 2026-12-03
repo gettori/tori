@@ -38,6 +38,8 @@ import SendReply from "./SendReply";
 import ConfigMirror from "./ConfigMirror";
 import FollowToggle from "./FollowToggle";
 import SessionMenu from "./SessionMenu";
+import { nthReply, toriSlashMenu, transcriptMarkdown, type ToriAction } from "./toriSlash";
+import { copyText } from "../../utils/clipboard";
 import ModelPicker from "./ModelPicker";
 import { lockedProvider } from "./agentPaletteData";
 import { pendingCard, setPendingCard } from "../../utils/pendingCard";
@@ -159,7 +161,9 @@ import { linkOffer } from "../../utils/mentionLink";
 import { dismissMention } from "../../utils/sessionIssues";
 import { errorText } from "../../utils/issues";
 import {
+  emit,
   emitWith,
+  SESSION_HISTORY,
   NAVIGATE,
   type NavTarget,
   onWith,
@@ -351,7 +355,7 @@ export default function ChatView(props: {
   /** The chat this one is a side chat of. Carried on every spawn, resumes
    *  included, so the backend holds it read-only. */
   sideOf?: string;
-  onSideChat?: () => void;
+  onSideChat?: () => { tabId: string };
   /** A session this view watches but does not own, such as the autopilot's:
    *  unmounting leaves it running instead of closing it. */
   detach?: boolean;
@@ -2329,6 +2333,65 @@ export default function ChatView(props: {
   const liveModes = () => pickableModes(state.modes, chatConfig());
   const offered = () => capabilitiesFor(shownModel(), chatConfig(), liveModes());
 
+  const [statusRequest, setStatusRequest] = createSignal(0);
+  const toast = (message: string, kind: ToastEvent["kind"] = "info") => emitWith<ToastEvent>(TOAST, { message, kind });
+  const hasTurns = () => state.started && state.items.length > 0;
+  const live = () => !refused() && !state.ended;
+  const toriActions = (): ToriAction[] => {
+    const out: ToriAction[] = [];
+    const add = (name: string, run: (args: string) => void) => out.push({ name, run });
+    if (props.onSideChat && hasTurns()) {
+      add("btw", (question) => {
+        const side = props.onSideChat!();
+        if (question) {
+          setDraft(side.tabId, question);
+          markAutoSend(side.tabId, question);
+        }
+      });
+    }
+    if (props.onForkFrom && hasTurns()) add("fork", () => props.onForkFrom!());
+    if (!props.sideOf && !props.cockpit) add("resume", () => emit(SESSION_HISTORY));
+    if (props.started && !props.cockpit) {
+      add("diff", () => setShowDiff(true));
+      add("status", () => setStatusRequest((n) => n + 1));
+    }
+    if (!props.sideOf && live() && offered().modes.some((m) => m.id === "plan"))
+      add("plan", () => onSelectMode("plan"));
+    if (!props.sideOf && live() && state.started && (chatConfig()?.add_dir_args?.length ?? 0) > 0) {
+      add("add-dir", (path) => {
+        invoke<string | null>("chat_grant_dir", { sessionId: props.sessionId, cwd: props.cwd, path: path || null })
+          .then((dir) => dir && toast(`This chat can now use ${dir}.`))
+          .catch((e) => toast(String(e), "error"));
+      });
+    }
+    add("copy", (arg) => {
+      const n = arg ? Number(arg) : 1;
+      if (!Number.isInteger(n) || n < 1) return toast(`/copy takes a positive number, not "${arg}".`, "error");
+      const reply = nthReply(state.items, n);
+      if (reply === null) return toast(n === 1 ? "There is no reply to copy yet." : `There is no reply ${n} back.`);
+      void copyText(reply).then((ok) =>
+        toast(ok ? "Copied." : "Could not reach the clipboard.", ok ? "info" : "error"),
+      );
+    });
+    if (hasTurns()) {
+      add("export", () => {
+        const name = `${props.title.replace(/[^\w .-]+/g, "").trim() || "chat"}.md`;
+        invoke<string | null>("chat_export_markdown", {
+          markdown: transcriptMarkdown(state.items, props.title),
+          suggestedName: name,
+        })
+          .then((path) => path && toast(`Saved to ${path}.`))
+          .catch((e) => toast(String(e), "error"));
+      });
+    }
+    return out;
+  };
+  const toriCommands = createMemo(() => toriSlashMenu(toriActions()));
+  const runTori = (name: string, args: string) =>
+    toriActions()
+      .find((a) => a.name === name)
+      ?.run(args);
+
   // The agent and the account are ignored on purpose: a locked session is
   // handed one provider, so the only pair the palette can name is this one.
   function onSelectModel(_agentId: string, _profile: string | null, model: PickableModel) {
@@ -2749,6 +2812,7 @@ export default function ChatView(props: {
           contextWindow={stripWindow()}
           agentId={props.agentId}
           onReconnect={() => reconnect?.()}
+          menuRequest={statusRequest()}
           menu={
             <SessionMenu
               showDiff={showDiff()}
@@ -2942,6 +3006,8 @@ export default function ChatView(props: {
           // than a list that may name a command since removed - which the agent
           // refuses with a sentence. Replaced, never merged: once the session has
           // spoken, it is the only authority on what it takes.
+          toriCommands={toriCommands()}
+          onToriCommand={runTori}
           commands={
             state.slashCommands.length
               ? state.slashCommands
