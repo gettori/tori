@@ -1482,6 +1482,7 @@ impl DaemonBackend {
             background,
             spawner: spawner.clone(),
             side_of: None,
+            restart: false,
         };
         let host = &self.chats.host;
         let spawned = crate::chat::commands::spawn_session(host, request, Box::new(|_| {})).map_err(refused)?;
@@ -1587,6 +1588,7 @@ impl DaemonBackend {
             background: false,
             spawner: None,
             side_of: None,
+            restart: false,
         };
         let spawned =
             crate::chat::commands::spawn_session(&self.chats.host, request, Box::new(|_| {})).map_err(refused)?;

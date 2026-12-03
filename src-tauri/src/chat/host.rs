@@ -657,6 +657,9 @@ pub struct ChatHost {
     /// Per session behind its own lock, since it runs git and must not hold up
     /// every other session.
     submodules: Arc<Mutex<HashMap<String, Arc<Mutex<crate::submodule::Tracker>>>>>,
+    /// Folders handed to a session while it ran. They live in the child's
+    /// settings, not its argv, so a restart has to be given them again.
+    granted: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
 pub use super::client::ChatState;
@@ -872,6 +875,7 @@ impl ChatHost {
             blind: Arc::default(),
             verify: Arc::default(),
             submodules: Arc::default(),
+            granted: Arc::default(),
         }
     }
 
@@ -1759,8 +1763,63 @@ impl ChatHost {
             .get(session_id)
             .map(|e| e.transport.clone())
             .ok_or_else(|| format!("no live chat session {session_id}"))?;
-        let granted = lock(&transport).grant_dirs(dirs);
-        granted
+        lock(&transport).grant_dirs(dirs)?;
+        let mut all = lock(&self.granted);
+        let held = all.entry(session_id.to_string()).or_default();
+        for dir in dirs {
+            if !held.contains(dir) {
+                held.push(dir.clone());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn granted_dirs(&self, session_id: &str) -> Vec<String> {
+        lock(&self.granted).get(session_id).cloned().unwrap_or_default()
+    }
+
+    pub fn restart(
+        &self,
+        session_id: &str,
+        tab_id: &str,
+        emit: Emit,
+        spec: StartSpec,
+        make: impl FnOnce() -> Box<dyn AgentTransport>,
+    ) -> Result<Spawned, String> {
+        let (transport, sink, listener, cwd, mirror) = {
+            let mut guard = lock(&self.sessions);
+            let entry = guard
+                .get_mut(session_id)
+                .ok_or_else(|| format!("no live chat session {session_id}"))?;
+            entry.generation += 1;
+            entry.tab_id = tab_id.to_string();
+            (
+                entry.transport.clone(),
+                entry.sink.clone(),
+                entry.listener.clone(),
+                entry.cwd.clone(),
+                entry.mirror.clone(),
+            )
+        };
+        self.registry.retag(session_id, tab_id);
+        self.drop_bridge(session_id);
+        if permissions_in(lock(&self.waiting).remove(session_id).as_ref()) > 0 {
+            self.lifecycle.waited();
+        }
+        // Closed before the new child starts: two children resuming one id
+        // would both append to its transcript.
+        lock(&transport).close()?;
+        *lock(&listener) = Some(self.wrap(session_id, &cwd, emit, mirror));
+        let mut fresh = make();
+        if let Err(e) = fresh.start(spec, sink) {
+            let _ = self.close(session_id, EndReason::Died);
+            return Err(e);
+        }
+        if let Some(pid) = fresh.child_pid() {
+            self.registry.note_child_pid(session_id, pid);
+        }
+        *lock(&transport) = fresh;
+        Ok(Spawned::Started)
     }
 
     // A message from outside the panel (the app socket). The panel did not draw
@@ -1853,6 +1912,7 @@ impl ChatHost {
         lock(&self.blind).remove(session_id);
         lock(&self.verify).remove(session_id);
         lock(&self.submodules).remove(session_id);
+        lock(&self.granted).remove(session_id);
         let Some(entry) = entry else { return Ok(()) };
         let result = lock(&entry.transport).close();
         self.registry.release(session_id, &entry.tab_id);

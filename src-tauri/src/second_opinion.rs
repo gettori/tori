@@ -563,6 +563,7 @@ fn drive(
             background: false,
             spawner: None,
             side_of: None,
+            restart: false,
         },
         Box::new(move |event| {
             if let Ok(tx) = tx.lock() {
