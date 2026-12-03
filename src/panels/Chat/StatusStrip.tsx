@@ -57,8 +57,15 @@ export default function StatusStrip(props: {
   onReconnect: () => void;
   /** The overflow menu's contents; the strip owns only the open/close state. */
   menu: JSX.Element;
+  menuRequest?: number;
 }) {
   const [menuOpen, setMenuOpen] = createSignal(false);
+  createEffect(
+    () => props.menuRequest ?? 0,
+    (n) => {
+      if (n) setMenuOpen(true);
+    },
+  );
   const [elapsed, setElapsed] = createSignal(0);
   let root: HTMLDivElement | undefined;
   let trigger!: HTMLButtonElement;

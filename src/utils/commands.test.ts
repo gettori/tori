@@ -90,10 +90,10 @@ describe("the canonical command table", () => {
     }
   });
 
-  it("only omits `run` for a terminal-scoped command", () => {
-    // The one legitimate case: the focused xterm owns the key, so there is no
-    // table-level action. Anything else missing a `run` is an oversight.
-    for (const c of COMMANDS.filter((c) => !c.run)) {
+  it("only omits `run` for a terminal-scoped or composer-only command", () => {
+    // The focused xterm owns the key, so there is no table-level action.
+    // Anything else missing a `run` is an oversight.
+    for (const c of COMMANDS.filter((c) => !c.run && !(c.hidden && c.slash))) {
       expect(c.scope, `${c.id} has no run and is not terminal-scoped`).toBe("terminal");
     }
   });

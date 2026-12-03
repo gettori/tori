@@ -51,6 +51,7 @@ import { fmtTokens } from "../../utils/chatUsage";
 import type { ContentBlock, SlashCommand } from "../../utils/chatTypes";
 import type { PullRequest } from "../../utils/forgeTypes";
 import { prHits, prLabel } from "../../utils/prMention";
+import { toriInvocation, unshadowed } from "./toriSlash";
 import type { SessionMeta } from "../../utils/sessionStore";
 import { sessionTitle } from "../../utils/sessionMention";
 import { navLevel, type NavProject, type NavSpace, type NavUnit } from "../../utils/mentionNavigator";
@@ -209,6 +210,8 @@ export default function Composer(props: {
   disabled: boolean;
   /** This session's real command catalogue, from the `initialize` handshake. */
   commands: readonly SlashCommand[];
+  toriCommands?: readonly SlashCommand[];
+  onToriCommand?: (name: string, args: string) => void;
   /** Which of those commands are skills, the only ones a `/` mid-sentence
    *  offers. Absent or empty for an agent that does not say, and then a
    *  mid-sentence `/` offers nothing rather than guessing. */
@@ -421,9 +424,13 @@ export default function Composer(props: {
         props.commands.find((c) => c.name === name) ?? { name, description: "", argumentHint: null, aliases: [] },
     ),
   );
+  const toriRows = createMemo(() => new Set(props.toriCommands ?? []));
   const commandHits = createMemo(() => {
     const t = token();
-    if (t?.kind === "command") return rank(props.commands, t.query, (c) => c.name);
+    if (t?.kind === "command") {
+      const tori = props.toriCommands ?? [];
+      return rank([...tori, ...unshadowed(props.commands, tori)], t.query, (c) => c.name);
+    }
     if (t?.kind === "skill") return rank(skillCommands(), t.query, (c) => c.name);
     return [];
   });
@@ -755,9 +762,15 @@ export default function Composer(props: {
       props.onSaveEdit?.(value);
       return;
     }
+    const tori = props.onToriCommand ? toriInvocation(value, props.toriCommands ?? []) : null;
+    if (tori) props.onToriCommand!(tori.name, tori.args);
+    else sendOrQueue(value, queue);
+    clearDraft();
+  }
+
+  function sendOrQueue(value: string, queue: boolean) {
     if (queue && props.onQueue) props.onQueue(value);
     else props.onSend(value);
-    clearDraft();
   }
 
   // Entering or leaving an edit replaces the whole draft from outside, which no
@@ -1459,6 +1472,9 @@ export default function Composer(props: {
                 onClick={accept}
               >
                 <span class={styles.completionName}>/{cmd.name}</span>
+                <Show when={toriRows().has(cmd)}>
+                  <span class={styles.completionBadge}>Tori</span>
+                </Show>
                 <Show when={cmd.argumentHint}>{(hint) => <span class={styles.completionHint}>{hint()}</span>}</Show>
                 <Show when={cmd.description}>
                   <span class={styles.completionDesc}>{cmd.description}</span>
