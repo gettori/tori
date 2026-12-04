@@ -92,6 +92,20 @@ export function openSide(parentTab: string): SideChat {
   return side;
 }
 
+export function adoptSide(parentTab: string, sessionId: string): void {
+  changeDrawer(parentTab, (drawer) =>
+    [...drawer.sides, ...drawer.closed].some((s) => s.sessionId === sessionId)
+      ? drawer
+      : withSide(drawer, {
+          tabId: `side:${crypto.randomUUID()}`,
+          sessionId,
+          n: nextSideNumber(drawer),
+          restored: true,
+          started: true,
+        }),
+  );
+}
+
 export function closeSide(parentTab: string, tabId: string): void {
   changeDrawer(parentTab, (drawer) => withSideClosed(drawer, tabId));
 }

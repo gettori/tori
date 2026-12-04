@@ -88,6 +88,7 @@ mod settings;
 mod setup;
 mod shared;
 mod shell_path;
+mod side_chats;
 mod sidebar_order;
 mod sound;
 mod space_move;

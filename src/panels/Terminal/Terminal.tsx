@@ -24,7 +24,7 @@ import ChatDraft from "../Chat/ChatDraft";
 import { dropQueue } from "../Chat/queuePersist";
 import SideDrawer from "../Chat/SideDrawer";
 import sideStyles from "../Chat/SideDrawer.module.css";
-import { canSideChat, drawerOf, dropSides, openSide, restoreSides, savedSides } from "../Chat/sideChats";
+import { adoptSide, canSideChat, drawerOf, dropSides, openSide, restoreSides, savedSides } from "../Chat/sideChats";
 import Dropdown from "../../components/Menu/Dropdown";
 import Icon from "../../components/Icon/Icon";
 import TabMark from "./TabMark";
@@ -307,6 +307,7 @@ type Adoptable = {
   background: boolean;
   spawner: string | null;
   name: string;
+  sideOf: string | null;
 };
 
 // The same for a chat tab, which hosts no shell and so has no PTY to name it.
@@ -2132,7 +2133,9 @@ export default function Terminal(props: {
   // runs its first turn without anyone looking at it.
   async function adopt(a: Adoptable) {
     await stripReady(a.folder);
-    if (!open().some((t) => t.sessionId === a.session)) {
+    const parent = a.sideOf ? open().find((t) => t.sessionId === a.sideOf) : undefined;
+    if (parent) adoptSide(parent.id, a.session);
+    else if (!open().some((t) => t.sessionId === a.session)) {
       const session = a.background
         ? { sessionId: a.session, background: true, ...(a.spawner ? { spawner: a.spawner } : {}) }
         : { sessionId: a.session };

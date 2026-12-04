@@ -312,9 +312,15 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
         restart,
     } = req;
     let adapter = agents::find(&agent_id).ok_or_else(|| format!("unknown agent {agent_id}"))?;
+    let side_of = match side_of {
+        Some(parent) => Some(parent),
+        None if resume => crate::side_chats::parent(&session_id)?,
+        None => None,
+    };
     let side = match &side_of {
         Some(parent) => {
             let how = side_mode(&agent_id, background)?;
+            crate::side_chats::record(&session_id, parent)?;
             super::side::mark(&session_id, parent, how);
             Some(how)
         }

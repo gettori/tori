@@ -15,6 +15,7 @@
 // terms: it is a list of labels that imports nothing at runtime, which
 // `commands.test.ts` checks rather than takes on trust.
 import { SECTION_TITLES, SETTINGS, SETTING_TABS } from "./settingsCatalog";
+import { SLASH, type SlashSpec } from "./slashCatalog";
 import {
   emit,
   emitWith,
@@ -237,18 +238,12 @@ export type Command = {
   slash?: SlashSpec;
 };
 
-export type SlashSpec = {
-  name: string;
-  aliases?: string[];
-  hint?: string;
-};
-
-const chatOnly = (id: string, label: string, slash: SlashSpec): Command => ({
+const chatOnly = (id: string): Command => ({
   id,
-  label,
+  label: SLASH[id].label,
   group: "session",
   hidden: true,
-  slash,
+  slash: SLASH[id],
 });
 
 const cmd = (key: string) => (e: KeyboardEvent) =>
@@ -705,7 +700,7 @@ export const COMMANDS: Command[] = [
     group: "session",
     run: () => emit(SESSION_HISTORY),
     requires: ["frontFolder"],
-    slash: { name: "resume" },
+    slash: SLASH["session-history"],
   },
   {
     id: "continue-in-chat",
@@ -752,27 +747,21 @@ export const COMMANDS: Command[] = [
   },
   // Composer-only: each needs the session it was typed in, which no palette
   // row has, so ChatView runs them and they carry no `run`.
-  chatOnly("chat-btw", "Ask a side question in a read-only copy of this chat", { name: "btw", hint: "<question>" }),
-  chatOnly("chat-fork", "Fork this chat, keeping everything up to here", { name: "fork", aliases: ["branch"] }),
-  chatOnly("chat-diff", "Show what this session changed", { name: "diff" }),
-  chatOnly("chat-plan", "Switch to plan mode", { name: "plan" }),
-  chatOnly("chat-add-dir", "Give this session another folder", { name: "add-dir", hint: "[path]" }),
-  chatOnly("chat-restart", "Restart this chat's agent, keeping the conversation", { name: "restart" }),
-  chatOnly("chat-chrome", "Turn Claude in Chrome on or off for this chat", { name: "chrome" }),
-  chatOnly("chat-mcp", "Manage this session's MCP servers", { name: "mcp" }),
-  chatOnly("chat-permissions", "Edit Claude's allow, ask and deny rules", {
-    name: "permissions",
-    aliases: ["allowed-tools"],
-  }),
-  chatOnly("chat-plugin", "Install Claude plugins and turn them on or off", {
-    name: "plugin",
-    aliases: ["plugins"],
-  }),
-  chatOnly("chat-memory", "Open Claude's memory files", { name: "memory" }),
-  chatOnly("chat-hooks", "Show Claude's hooks", { name: "hooks" }),
-  chatOnly("chat-status", "Show this session's account, servers and usage", { name: "status" }),
-  chatOnly("chat-copy", "Copy the last reply, or the Nth latest", { name: "copy", hint: "[n]" }),
-  chatOnly("chat-export", "Save this conversation as Markdown", { name: "export" }),
+  chatOnly("chat-btw"),
+  chatOnly("chat-fork"),
+  chatOnly("chat-diff"),
+  chatOnly("chat-plan"),
+  chatOnly("chat-add-dir"),
+  chatOnly("chat-restart"),
+  chatOnly("chat-chrome"),
+  chatOnly("chat-mcp"),
+  chatOnly("chat-permissions"),
+  chatOnly("chat-plugin"),
+  chatOnly("chat-memory"),
+  chatOnly("chat-hooks"),
+  chatOnly("chat-status"),
+  chatOnly("chat-copy"),
+  chatOnly("chat-export"),
 
   // --- Editor -------------------------------------------------------------
   //
@@ -1371,5 +1360,3 @@ export const COMMANDS: Command[] = [
     })),
   ),
 ];
-
-export const SLASH_COMMANDS: readonly Command[] = COMMANDS.filter((c) => c.slash);
