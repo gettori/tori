@@ -285,6 +285,12 @@ export const SETTINGS: SettingEntry[] = [
     hint: "Claude's allow, ask and deny rules across its user, project and local settings files. Edited on Claude's page.",
   },
   {
+    id: "agent-plugins",
+    section: "agents",
+    label: "Plugins",
+    hint: "The plugins each account has installed. For Claude, install one by name, turn it on or off and set its options on Claude's page.",
+  },
+  {
     id: "agent-skills",
     section: "agents",
     label: "Skills",

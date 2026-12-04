@@ -1781,6 +1781,25 @@ impl ChatHost {
         }
     }
 
+    // Every live session, since a plugin change is account-wide.
+    pub fn reload_plugins(&self) -> Result<(), String> {
+        let transports: Vec<_> = lock(&self.sessions).values().map(|e| e.transport.clone()).collect();
+        let failed: Vec<String> = transports
+            .into_iter()
+            .filter_map(|t| {
+                let mut t = lock(&t);
+                t.reloads_plugins().then(|| t.reload_plugins().err()).flatten()
+            })
+            .collect();
+        match failed.first() {
+            None => Ok(()),
+            Some(e) => Err(format!(
+                "{} open chat(s) did not reload their plugins: {e}",
+                failed.len()
+            )),
+        }
+    }
+
     pub fn grant_dirs(&self, session_id: &str, dirs: &[String]) -> Result<(), String> {
         let transport = lock(&self.sessions)
             .get(session_id)

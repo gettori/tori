@@ -202,6 +202,10 @@ impl Chats {
         call("mcp", json!({ "session_id": session_id, "action": action }))
     }
 
+    pub fn reload_plugins(&self) -> Result<(), String> {
+        call("reload_plugins", json!({}))
+    }
+
     pub fn grant_dirs(&self, session_id: &str, dirs: &[String]) -> Result<(), String> {
         call("grant_dirs", json!({ "session_id": session_id, "dirs": dirs }))
     }

@@ -22,6 +22,7 @@ mod chat_requests;
 mod chats;
 mod checkpoint;
 mod claude_permissions;
+mod claude_plugins;
 mod cli;
 mod config;
 mod conflict;
@@ -416,6 +417,7 @@ pub fn run() {
             chat::commands::chat_set_mode,
             chat::commands::chat_mcp,
             chat::commands::chat_grant_dir,
+            chat::commands::chat_reload_plugins,
             chat::commands::chat_export_markdown,
             chat::side::chat_side_agents,
             chat::commands::chat_set_model,
@@ -795,6 +797,9 @@ pub fn run() {
             agent_plugins::agent_plugins,
             claude_permissions::claude_permissions,
             claude_permissions::claude_permissions_edit,
+            claude_plugins::claude_plugin_run,
+            claude_plugins::claude_plugin_options,
+            claude_plugins::claude_plugin_configure,
             launch::reveal_in_finder,
             launch::open_in_default_app,
             worktree::create_worktree,
