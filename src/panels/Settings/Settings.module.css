@@ -2160,3 +2160,37 @@
     color: var(--danger-fg);
   }
 }
+
+.permList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tori-space-1);
+  margin-top: var(--tori-space-3);
+}
+
+.permListHead {
+  font-weight: 600;
+}
+
+.permRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tori-space-2);
+}
+
+.permRule {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.permAdd {
+  display: flex;
+  gap: var(--tori-space-2);
+  margin-top: var(--tori-space-3);
+}
+
+.permInput {
+  flex: 1;
+  min-width: 0;
+}
