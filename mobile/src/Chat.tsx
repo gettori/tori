@@ -487,23 +487,23 @@ export default function Chat(props: {
   const remote = new Set(Object.values(SLASH).flatMap((s) => (s.remote ? [s.name] : [])));
   const toriActions = (): ToriAction[] => {
     const out: ToriAction[] = [];
-    const add = (name: string, run: (args: string) => void) => out.push({ name, run });
+    const offerTori = (name: string, run: (args: string) => void) => out.push({ name, run });
     if (props.onOpen && started() && !props.session().side_of) {
       if (takesSideChat())
-        add("btw", (question) => {
+        offerTori("btw", (question) => {
           setDraft("");
           void spawnAs({ side: id, prompt: question || undefined }, id).catch(failed);
         });
-      add("fork", () => {
+      offerTori("fork", () => {
         setDraft("");
         fork();
       });
     }
-    add("status", () => {
+    offerTori("status", () => {
       setDraft("");
       setAsk({ title: "Session", message: statusLines(), confirm: "Done", run: async () => {} });
     });
-    add("copy", (arg) => {
+    offerTori("copy", (arg) => {
       const n = arg ? Number(arg) : 1;
       if (!Number.isInteger(n) || n < 1) return setError(`/copy takes a positive number, not "${arg}".`);
       const reply = nthReply(view.chat.items, n);

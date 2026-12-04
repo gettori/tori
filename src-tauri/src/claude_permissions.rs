@@ -149,7 +149,7 @@ fn add(text: &str, list: List, rule: &str) -> Result<Option<String>, String> {
     let Some(perms) = root.member(text, "permissions")? else {
         let value = format!(
             "{{\n{i2}\"{key}\": [\n{i3}{quoted}\n{i2}]\n{i1}}}",
-            i1 = unit.repeat(1),
+            i1 = unit,
             i2 = unit.repeat(2),
             i3 = unit.repeat(3),
             key = list.key()
@@ -242,6 +242,8 @@ fn indent_unit(text: &str) -> String {
         .unwrap_or_else(|| "  ".into())
 }
 
+type StringAt = (String, (usize, usize));
+
 #[derive(Debug, Clone, Copy)]
 struct Span {
     start: usize,
@@ -314,7 +316,7 @@ impl Span {
         Ok(None)
     }
 
-    fn strings(&self, text: &str) -> Result<Vec<(String, (usize, usize))>, String> {
+    fn strings(&self, text: &str) -> Result<Vec<StringAt>, String> {
         Ok(self
             .children(text)?
             .into_iter()

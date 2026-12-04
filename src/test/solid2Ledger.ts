@@ -250,9 +250,9 @@ export const LEDGER: Partial<Record<IdiomClass, readonly LedgerEntry[]>> = {
     },
     {
       file: "src/panels/Chat/ChatView.tsx",
-      count: 6,
+      count: 7,
       reason:
-        "connects once, applies the opening pick, sends a held message, scrolls to a pending card, publishes the live chat, and restores the composer when a queued edit goes; 2.0: createEffect(compute, apply) for all six",
+        "connects once, applies the opening pick, sends a held message, scrolls to a pending card, publishes the live chat, restores the composer when a queued edit goes, and runs a held /restart once its turn ends; 2.0: createEffect(compute, apply) for all seven",
     },
     {
       file: "src/panels/Chat/Composer.tsx",
@@ -278,10 +278,16 @@ export const LEDGER: Partial<Record<IdiomClass, readonly LedgerEntry[]>> = {
         "ends a history load, repins on a sent prompt, and opens a held group on a reveal the user can close again; 2.0: createEffect(compute, apply) for the first two, createSignal(fn) for open",
     },
     {
-      file: "src/panels/Chat/StatusStrip.tsx",
+      file: "src/panels/Chat/SessionInfo.tsx",
       count: 2,
       reason:
-        "runs an elapsed timer and a document listener that closes the menu; 2.0: createEffect(compute, apply) returning each cleanup",
+        "opens the details when a slash command asks, which the user can close again, and loads the session's live MCP status while they are open; 2.0: createEffect(compute, apply)",
+    },
+    {
+      file: "src/panels/Chat/StatusStrip.tsx",
+      count: 3,
+      reason:
+        "runs an elapsed timer and a document listener that closes the menu, and opens the menu when a slash command asks; 2.0: createEffect(compute, apply), the first two returning their cleanup",
     },
     {
       file: "src/panels/Chat/ToolCallCard.tsx",

@@ -2400,9 +2400,9 @@ export default function ChatView(props: {
     );
   const toriActions = (): ToriAction[] => {
     const out: ToriAction[] = [];
-    const add = (name: string, run: (args: string) => void) => out.push({ name, run });
+    const offerTori = (name: string, run: (args: string) => void) => out.push({ name, run });
     if (props.onSideChat && hasTurns()) {
-      add("btw", (question) => {
+      offerTori("btw", (question) => {
         const side = props.onSideChat!();
         if (question) {
           setDraft(side.tabId, question);
@@ -2410,39 +2410,39 @@ export default function ChatView(props: {
         }
       });
     }
-    if (props.onForkFrom && hasTurns()) add("fork", () => props.onForkFrom!());
-    if (!props.sideOf && !props.cockpit) add("resume", () => emit(SESSION_HISTORY));
-    if (live() && state.started && pickRidesArgv(chatConfig()?.transport)) add("restart", restart);
-    if (chromeOffered()) add("chrome", () => setStatusRequest((n) => n + 1));
+    if (props.onForkFrom && hasTurns()) offerTori("fork", () => props.onForkFrom!());
+    if (!props.sideOf && !props.cockpit) offerTori("resume", () => emit(SESSION_HISTORY));
+    if (live() && state.started && pickRidesArgv(chatConfig()?.transport)) offerTori("restart", restart);
+    if (chromeOffered()) offerTori("chrome", () => setStatusRequest((n) => n + 1));
     if (chatConfig()?.transport === "claude_stream_json") {
-      add("permissions", openPermissions);
-      add("plugin", openPlugins);
-      add("hooks", openHooks);
+      offerTori("permissions", openPermissions);
+      offerTori("plugin", openPlugins);
+      offerTori("hooks", openHooks);
       if (!props.cockpit)
-        add("memory", () => {
+        offerTori("memory", () => {
           setStatusRequest((n) => n + 1);
           setDetailsAsked(true);
         });
     }
     if (mcpLive() && !props.cockpit)
-      add("mcp", () => {
+      offerTori("mcp", () => {
         setStatusRequest((n) => n + 1);
         setDetailsAsked(true);
       });
     if (props.started && !props.cockpit) {
-      add("diff", () => setShowDiff(true));
-      add("status", () => setStatusRequest((n) => n + 1));
+      offerTori("diff", () => setShowDiff(true));
+      offerTori("status", () => setStatusRequest((n) => n + 1));
     }
     if (!props.sideOf && live() && offered().modes.some((m) => m.id === "plan"))
-      add("plan", () => onSelectMode("plan"));
+      offerTori("plan", () => onSelectMode("plan"));
     if (!props.sideOf && live() && state.started && (chatConfig()?.add_dir_args?.length ?? 0) > 0) {
-      add("add-dir", (path) => {
+      offerTori("add-dir", (path) => {
         invoke<string | null>("chat_grant_dir", { sessionId: props.sessionId, cwd: props.cwd, path: path || null })
           .then((dir) => dir && toast(`This chat can now use ${dir}.`))
           .catch((e) => toast(String(e), "error"));
       });
     }
-    add("copy", (arg) => {
+    offerTori("copy", (arg) => {
       const n = arg ? Number(arg) : 1;
       if (!Number.isInteger(n) || n < 1) return toast(`/copy takes a positive number, not "${arg}".`, "error");
       const reply = nthReply(state.items, n);
@@ -2452,7 +2452,7 @@ export default function ChatView(props: {
       );
     });
     if (hasTurns()) {
-      add("export", () => {
+      offerTori("export", () => {
         const name = `${props.title.replace(/[^\w .-]+/g, "").trim() || "chat"}.md`;
         invoke<string | null>("chat_export_markdown", {
           markdown: transcriptMarkdown(state.items, props.title),
