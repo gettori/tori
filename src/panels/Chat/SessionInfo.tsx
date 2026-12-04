@@ -8,7 +8,10 @@ import Button from "../../components/Button/Button";
 import Icon from "../../components/Icon/Icon";
 import Tooltip from "../../components/Tooltip/Tooltip";
 import { canSignOut, chatMcp, parseMcpStatus, type LiveMcpServer, type McpAction } from "./mcpLive";
+import { OPEN_IN_EDITOR, emitWith, type OpenInEditor } from "../../utils/events";
 import styles from "./Chat.module.css";
+
+type MemoryFile = { label: string; path: string };
 
 /** One server as Claude's own config files declare it, across the three scopes
  *  (`chat_mcp_list`). Distinct from `McpServer`, which is what `system/init`
@@ -119,6 +122,7 @@ export default function SessionInfo(props: {
    *  this component stays a renderer and its tests need no health sweep. */
   profileLabel?: string | null;
   liveSessionId?: string;
+  autoMemory?: string | null;
   openNow?: boolean;
   onOpenedNow?: () => void;
 }) {
@@ -235,6 +239,21 @@ export default function SessionInfo(props: {
   const needAuth = createMemo(() => servers().filter((s) => s.status === NEEDS_AUTH));
   const down = createMemo(() => servers().filter((s) => isBroken(s.status) && !settling(s.status)));
   const connected = () => servers().filter((s) => !isBroken(s.status)).length;
+  const memory = createDeferred<{ files: MemoryFile[]; error: string | null }>(
+    () =>
+      open() && props.autoMemory !== undefined
+        ? invoke<MemoryFile[]>("claude_memory_files", {
+            profile: props.profile ?? null,
+            cwd: props.cwd ?? null,
+            auto: props.autoMemory,
+          }).then(
+            (files) => ({ files, error: null }),
+            (e) => ({ files: [], error: String(e) }),
+          )
+        : { files: [], error: null },
+    { loadingValue: { files: [], error: null } },
+  );
+  const memoryFiles = () => memory().files;
   const groups = createMemo(() => skillGroups(props.skills));
   // A session with a cwd is never "empty": even with nothing loaded, the panel
   // is the only route to adding an MCP server, and a project with none is
@@ -496,6 +515,33 @@ export default function SessionInfo(props: {
               >
                 {mcpSection(configured)}
               </Errored>
+            </Show>
+
+            <Show when={memory().error}>
+              {(e) => <div class={styles.detailsError}>The memory files could not be listed: {e()}</div>}
+            </Show>
+            <Show when={memoryFiles().length}>
+              <section class={styles.detailsSection}>
+                <div class={styles.detailsHeading}>
+                  <span>Memory</span>
+                  <span class={styles.detailsCount}>{memoryFiles().length}</span>
+                </div>
+                <For each={memoryFiles()}>
+                  {(f) => (
+                    <div class={styles.detailsRow}>
+                      <span class={styles.detailsName}>{f.label}</span>
+                      <span class={styles.detailsMuted}>{f.path.split("/").slice(-2).join("/")}</span>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => emitWith<OpenInEditor>(OPEN_IN_EDITOR, { path: f.path })}
+                      >
+                        Open
+                      </Button>
+                    </div>
+                  )}
+                </For>
+              </section>
             </Show>
 
             <Show when={props.skills.length}>

@@ -285,6 +285,12 @@ export const SETTINGS: SettingEntry[] = [
     hint: "Claude's allow, ask and deny rules across its user, project and local settings files. Edited on Claude's page.",
   },
   {
+    id: "agent-hooks",
+    section: "agents",
+    label: "Hooks",
+    hint: "Claude's hooks across its user, project and local settings files, by event. Shown on Claude's page, read-only.",
+  },
+  {
     id: "agent-plugins",
     section: "agents",
     label: "Plugins",

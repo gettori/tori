@@ -21,6 +21,7 @@ mod chat;
 mod chat_requests;
 mod chats;
 mod checkpoint;
+mod claude_memory;
 mod claude_permissions;
 mod claude_plugins;
 mod cli;
@@ -797,6 +798,8 @@ pub fn run() {
             agent_plugins::agent_plugins,
             claude_permissions::claude_permissions,
             claude_permissions::claude_permissions_edit,
+            claude_permissions::claude_hooks,
+            claude_memory::claude_memory_files,
             claude_plugins::claude_plugin_run,
             claude_plugins::claude_plugin_options,
             claude_plugins::claude_plugin_configure,
