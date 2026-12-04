@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onCleanup, onSettled } from "solid-js";
+import { For, Show, createSignal, onCleanup, onSettled, untrack } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import Button from "../../../../components/Button/Button";
 import { rowDomId } from "../../components/paneKit";
@@ -50,7 +50,7 @@ export default function AgentPermissions(props: { projectRoot: string | null }) 
   const [error, setError] = createSignal<string | null>(null);
   const [rule, setRule] = createSignal("");
   const [list, setList] = createSignal<List>("allow");
-  const [scope, setScope] = createSignal<Scope>(props.projectRoot ? "local" : "user");
+  const [scope, setScope] = createSignal<Scope>(untrack(() => props.projectRoot) ? "local" : "user");
   let root: HTMLDivElement | undefined;
 
   const where = () => ({ profile: null, project: props.projectRoot });
@@ -78,7 +78,7 @@ export default function AgentPermissions(props: { projectRoot: string | null }) 
     void edit(scope(), { kind: "add", list: list(), rule: text }).then(() => setRule(""));
   }
 
-  void load();
+  void untrack(load);
   const timer = window.setInterval(() => void load(), POLL_MS);
   onCleanup(() => window.clearInterval(timer));
   onSettled(() => {

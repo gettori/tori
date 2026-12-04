@@ -106,8 +106,10 @@ export default function AgentPlugins(props: {
       setBusy(false);
     }
   }
-  const run = (action: PluginAction) =>
-    change(() => invoke<string | null>("claude_plugin_run", { profile: shown()?.profileId, action }));
+  const run = (action: PluginAction) => {
+    const profile = shown()?.profileId;
+    return change(() => invoke<string | null>("claude_plugin_run", { profile, action }));
+  };
   function install(e: Event) {
     e.preventDefault();
     const plugin = toInstall().trim();
@@ -129,9 +131,8 @@ export default function AgentPlugins(props: {
     e.preventDefault();
     const open = options();
     if (!open) return;
-    void change(() =>
-      invoke("claude_plugin_configure", { profile: shown()?.profileId, plugin: open.plugin, values: values() }),
-    ).then((ok) => ok && setOptions(null));
+    const request = { profile: shown()?.profileId, plugin: open.plugin, values: values() };
+    void change(() => invoke("claude_plugin_configure", request)).then((ok) => ok && setOptions(null));
   }
 
   let root: HTMLDivElement | undefined;

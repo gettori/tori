@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onCleanup, onSettled } from "solid-js";
+import { For, Show, createSignal, onCleanup, onSettled, untrack } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { rowDomId } from "../../components/paneKit";
 import { askForAgentCard } from "../../../../utils/agentCard";
@@ -38,7 +38,7 @@ export default function AgentHooks(props: { projectRoot: string | null }) {
     }
   }
 
-  void load();
+  void untrack(load);
   const timer = window.setInterval(() => void load(), POLL_MS);
   onCleanup(() => window.clearInterval(timer));
   onSettled(() => {
