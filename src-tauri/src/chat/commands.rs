@@ -931,6 +931,15 @@ pub async fn chat_set_mode(
 }
 
 #[tauri::command(async)]
+pub fn chat_mcp(
+    state: State<'_, ChatState>,
+    session_id: String,
+    action: super::mcp::McpAction,
+) -> Result<serde_json::Value, String> {
+    state.0.mcp(&session_id, &action)
+}
+
+#[tauri::command(async)]
 pub fn chat_grant_dir(
     state: State<'_, ChatState>,
     session_id: String,

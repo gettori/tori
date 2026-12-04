@@ -2388,6 +2388,8 @@ export default function ChatView(props: {
     pickRidesArgv(chatConfig()?.transport) &&
     (chatConfig()?.chrome_args?.length ?? 0) > 0 &&
     !!state.account?.subscriptionType;
+  const mcpLive = () => live() && state.ready && chatConfig()?.transport === "claude_stream_json";
+  const [mcpAsked, setMcpAsked] = createSignal(false);
   const chromeServer = () => state.mcpServers.find((s) => s.name === CHROME_SERVER);
   const setChrome = (on: boolean) =>
     saveSettings({ ...settings, chatDefaults: { ...settings.chatDefaults, chrome: on } }).then(restart, (e) =>
@@ -2409,6 +2411,11 @@ export default function ChatView(props: {
     if (!props.sideOf && !props.cockpit) add("resume", () => emit(SESSION_HISTORY));
     if (live() && state.started && pickRidesArgv(chatConfig()?.transport)) add("restart", restart);
     if (chromeOffered()) add("chrome", () => setStatusRequest((n) => n + 1));
+    if (mcpLive() && !props.cockpit)
+      add("mcp", () => {
+        setStatusRequest((n) => n + 1);
+        setMcpAsked(true);
+      });
     if (props.started && !props.cockpit) {
       add("diff", () => setShowDiff(true));
       add("status", () => setStatusRequest((n) => n + 1));
@@ -2919,6 +2926,9 @@ export default function ChatView(props: {
                     agentId={props.agentId}
                     profile={resolvedProfile()}
                     profileLabel={profileLabel(props.agentId, resolvedProfile())}
+                    liveSessionId={mcpLive() ? props.sessionId : undefined}
+                    openNow={mcpAsked()}
+                    onOpenedNow={() => setMcpAsked(false)}
                   />
                 </>
               }

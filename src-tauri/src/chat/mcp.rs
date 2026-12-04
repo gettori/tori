@@ -259,6 +259,34 @@ pub fn remove_from_project(cwd: &str, name: &str, profile_home: Option<&str>) ->
     }
 }
 
+/// Shapes measured on claude 2.1.319; a toggle persists in the project's `disabledMcpServers`
+/// in `.claude.json`, written by the CLI itself.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum McpAction {
+    Status,
+    Toggle { server: String, enabled: bool },
+    Reconnect { server: String },
+    Authenticate { server: String },
+    ClearAuth { server: String },
+}
+
+impl McpAction {
+    pub fn request(&self) -> Value {
+        match self {
+            McpAction::Status => serde_json::json!({ "subtype": "mcp_status" }),
+            McpAction::Toggle { server, enabled } => {
+                serde_json::json!({ "subtype": "mcp_toggle", "serverName": server, "enabled": enabled })
+            }
+            McpAction::Reconnect { server } => serde_json::json!({ "subtype": "mcp_reconnect", "serverName": server }),
+            McpAction::Authenticate { server } => {
+                serde_json::json!({ "subtype": "mcp_authenticate", "serverName": server })
+            }
+            McpAction::ClearAuth { server } => serde_json::json!({ "subtype": "mcp_clear_auth", "serverName": server }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
