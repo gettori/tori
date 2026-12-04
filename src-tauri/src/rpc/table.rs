@@ -959,7 +959,7 @@ pub static METHODS: &[Method] = &[
     },
     Method {
         name: "agents.list",
-        description: "The agents that run as a chat, each id and label, as session.spawn takes them, and with a folder the agent and account its last chat ran as, or null.",
+        description: "The agents that run as a chat, each id and label, as session.spawn takes them, and whether it takes a side chat, and with a folder the agent and account its last chat ran as, or null.",
         params: schema::<AgentsListParams>,
         callers: SCREENS,
         refusal: None,

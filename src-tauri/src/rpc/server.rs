@@ -711,6 +711,8 @@ pub struct SpawnParams {
     pub item: Option<String>,
     /// A session to fork: the new one carries its conversation on, on its agent.
     pub fork: Option<String>,
+    /// A session to open a side chat on: a fork of it that can read and answer and cannot change anything.
+    pub side: Option<String>,
     /// The approval `ask.create` returned for starting it in a permissive `mode`, which a terminal tab or a
     /// shell outside Tori needs.
     pub approval_id: Option<String>,
@@ -2167,7 +2169,7 @@ pub mod tests {
     fn every_spawn_param_is_optional_and_described() {
         let schema = schemars::schema_for!(SpawnParams).to_value();
         let properties = schema["properties"].as_object().unwrap();
-        assert_eq!(properties.len(), 15);
+        assert_eq!(properties.len(), 16);
         for (name, field) in properties {
             assert!(
                 field["description"].as_str().is_some_and(|d| !d.is_empty()),

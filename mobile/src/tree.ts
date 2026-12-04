@@ -16,6 +16,7 @@ export type SessionRow = {
   home?: Home;
   /** The session a fork was made from, read until the fork has a transcript of its own. */
   forkOf?: string;
+  side_of?: string;
 };
 
 export type UnitGit = { added: number; deleted: number; ahead: number | null; behind: number | null };

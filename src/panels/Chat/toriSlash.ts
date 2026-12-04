@@ -1,20 +1,13 @@
-import { SLASH_COMMANDS } from "../../utils/commands";
+import { SLASH } from "../../utils/slashCatalog";
 import type { SlashCommand } from "../../utils/chatTypes";
 import type { ChatItem } from "./chatStore";
 
 export type ToriAction = { name: string; run: (args: string) => void };
 
 export function toriSlashMenu(actions: readonly ToriAction[]): SlashCommand[] {
-  return SLASH_COMMANDS.flatMap((c) =>
-    c.slash && actions.some((a) => a.name === c.slash!.name)
-      ? [
-          {
-            name: c.slash.name,
-            description: c.label,
-            argumentHint: c.slash.hint ?? null,
-            aliases: c.slash.aliases ?? [],
-          },
-        ]
+  return Object.values(SLASH).flatMap((s) =>
+    actions.some((a) => a.name === s.name)
+      ? [{ name: s.name, description: s.label, argumentHint: s.hint ?? null, aliases: s.aliases ?? [] }]
       : [],
   );
 }
