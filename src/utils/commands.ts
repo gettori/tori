@@ -764,6 +764,10 @@ export const COMMANDS: Command[] = [
     name: "permissions",
     aliases: ["allowed-tools"],
   }),
+  chatOnly("chat-plugin", "Install Claude plugins and turn them on or off", {
+    name: "plugin",
+    aliases: ["plugins"],
+  }),
   chatOnly("chat-status", "Show this session's account, servers and usage", { name: "status" }),
   chatOnly("chat-copy", "Copy the last reply, or the Nth latest", { name: "copy", hint: "[n]" }),
   chatOnly("chat-export", "Save this conversation as Markdown", { name: "export" }),

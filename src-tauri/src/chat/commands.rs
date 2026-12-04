@@ -940,6 +940,11 @@ pub fn chat_mcp(
 }
 
 #[tauri::command(async)]
+pub fn chat_reload_plugins(state: State<'_, ChatState>) -> Result<(), String> {
+    state.0.reload_plugins()
+}
+
+#[tauri::command(async)]
 pub fn chat_grant_dir(
     state: State<'_, ChatState>,
     session_id: String,

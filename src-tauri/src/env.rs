@@ -73,24 +73,47 @@ impl std::fmt::Display for ProbeFailure {
 }
 
 fn run_with_timeout(cmd: &mut std::process::Command) -> Result<std::process::Output, ProbeFailure> {
+    run_within(cmd, PROBE_TIMEOUT, None)
+}
+
+pub fn output_within(
+    cmd: &mut std::process::Command,
+    timeout: std::time::Duration,
+    input: Option<&[u8]>,
+) -> Option<std::process::Output> {
+    run_within(cmd, timeout, input).ok()
+}
+
+fn run_within(
+    cmd: &mut std::process::Command,
+    timeout: std::time::Duration,
+    input: Option<&[u8]>,
+) -> Result<std::process::Output, ProbeFailure> {
+    use std::io::Write;
     use std::process::Stdio;
 
-    let child = cmd
-        // No stdin: a prompt should hit EOF and exit, not wait on a terminal
-        // that this process can never give it.
-        .stdin(Stdio::null())
+    let mut child = cmd
+        // No stdin unless given: a prompt should hit EOF and exit, not wait on
+        // a terminal that this process can never give it.
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| ProbeFailure::CouldNotRun(e.to_string()))?;
     let pid = child.id();
+    let feed = input.map(<[u8]>::to_vec).zip(child.stdin.take());
 
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(child.wait_with_output());
+        let fed = match feed {
+            Some((bytes, mut stdin)) => stdin.write_all(&bytes),
+            None => Ok(()),
+        };
+        let out = child.wait_with_output();
+        let _ = tx.send(fed.and(out));
     });
 
-    match rx.recv_timeout(PROBE_TIMEOUT) {
+    match rx.recv_timeout(timeout) {
         Ok(result) => result.map_err(|e| ProbeFailure::CouldNotRun(e.to_string())),
         Err(_) => {
             let _ = std::process::Command::new("kill")

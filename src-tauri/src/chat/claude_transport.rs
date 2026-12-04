@@ -24,7 +24,7 @@
 //!   * **stderr says something.** Kept as a bounded tail and attached to the
 //!     death message, so "exited with status 1" comes with the reason.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -105,6 +105,7 @@ struct Shared {
     /// response either way, so it holds at most one entry per unanswered switch.
     mode_requests: Mutex<HashMap<String, PermissionMode>>,
     control_waiters: Mutex<HashMap<String, mpsc::Sender<Value>>>,
+    reload_requests: Mutex<HashSet<String>>,
     parked_questions: Mutex<HashMap<String, Vec<ChatQuestion>>>,
 }
 
@@ -318,6 +319,7 @@ impl ClaudeTransport {
                 parked_questions: Mutex::new(HashMap::new()),
                 mode_requests: Mutex::new(HashMap::new()),
                 control_waiters: Mutex::new(HashMap::new()),
+                reload_requests: Mutex::new(HashSet::new()),
                 settled: Condvar::new(),
                 granted_rules: Mutex::new(HashMap::new()),
             }),
@@ -503,6 +505,14 @@ fn deliver_reply(shared: &Shared, frame: &Value) {
     }
 }
 
+fn reload_answered(shared: &Shared, frame: &Value) -> bool {
+    frame["type"].as_str() == Some("control_response")
+        && frame["response"]["subtype"].as_str() == Some("success")
+        && frame["response"]["request_id"]
+            .as_str()
+            .is_some_and(|id| guarded(&shared.reload_requests).remove(id))
+}
+
 /// A `set_permission_mode` the CLI answered with an error, as the event saying
 /// so. The bookkeeping is dropped on any response, success included: a switch
 /// that landed is confirmed by the next `system/init` instead.
@@ -663,6 +673,7 @@ impl AgentTransport for ClaudeTransport {
                                 emit(&sink, refused);
                             }
                             deliver_reply(&shared, &frame);
+                            let reloaded = reload_answered(&shared, &frame);
                             for mut event in mapper.map(&frame) {
                                 // The mapper turns the frame into an event; the
                                 // deadline is armed here, because the transport
@@ -699,6 +710,9 @@ impl AgentTransport for ClaudeTransport {
                                 }
                                 emit(&sink, event);
                             }
+                            if reloaded {
+                                emit(&sink, mapper.catalogue());
+                            }
                         }
                         // Non-fatal on purpose: a single malformed frame is worth
                         // reporting, not worth killing a live session over.
@@ -727,6 +741,7 @@ impl AgentTransport for ClaudeTransport {
                     questions.clear();
                 }
                 guarded(&shared.control_waiters).clear();
+                guarded(&shared.reload_requests).clear();
                 // EOF on stdout means the child is going away. Report it exactly
                 // once: a `close()` that already ended the session has nothing
                 // to add, and a second fatal event would confuse the host's reap.
@@ -833,6 +848,25 @@ impl AgentTransport for ClaudeTransport {
                 "settings": { "permissions": { "additionalDirectories": dirs } },
             },
         }))
+    }
+
+    fn reloads_plugins(&self) -> bool {
+        true
+    }
+
+    // Measured on 2.1.336: the reply carries the new `commands`.
+    fn reload_plugins(&mut self) -> Result<(), String> {
+        let request_id = self.next_request_id();
+        guarded(&self.shared.reload_requests).insert(request_id.clone());
+        let sent = self.write_frame(&json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": { "subtype": "reload_plugins" },
+        }));
+        if sent.is_err() {
+            guarded(&self.shared.reload_requests).remove(&request_id);
+        }
+        sent
     }
 
     fn mcp(&mut self, action: &McpAction) -> Result<mpsc::Receiver<Value>, String> {
@@ -1003,6 +1037,7 @@ pub mod tests {
             parked_questions: Mutex::new(HashMap::new()),
             mode_requests: Mutex::new(HashMap::new()),
             control_waiters: Mutex::new(HashMap::new()),
+            reload_requests: Mutex::new(HashSet::new()),
         })
     }
 

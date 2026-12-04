@@ -91,6 +91,7 @@ const DETAIL_PAGE_ENTRIES = [
   "agent-subagents",
   "agent-settings-file",
   "agent-permissions",
+  "agent-plugins",
 ];
 
 const tabs = () => [...document.querySelectorAll('[role="tab"]')] as HTMLElement[];

@@ -150,13 +150,7 @@ export default function AgentPermissions(props: { projectRoot: string | null }) 
             <For each={LISTS}>{(l) => <option value={l.id}>{l.label}</option>}</For>
           </select>
           <select aria-label="Scope" value={scope()} onChange={(e) => setScope(e.currentTarget.value as Scope)}>
-            <For each={scopes()}>
-              {(s) => (
-                <option value={s.scope} title={s.path}>
-                  {SCOPE_LABEL[s.scope]}
-                </option>
-              )}
-            </For>
+            <For each={scopes()}>{(s) => <option value={s.scope}>{SCOPE_LABEL[s.scope]}</option>}</For>
           </select>
           <Button size="xs" type="submit">
             Add

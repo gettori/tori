@@ -33,6 +33,7 @@ import PlanCard from "./PlanCard";
 import UsageReadout from "./UsageReadout";
 import ChromeSwitch, { CHROME_SERVER, type ChromeAsked } from "./ChromeSwitch";
 import { openPermissions } from "../Settings/panes/AgentsPane/AgentPermissions";
+import { openPlugins } from "../Settings/panes/AgentsPane/AgentPlugins";
 import StatusStrip from "./StatusStrip";
 import ModeSelector from "./ModeSelector";
 import { lastReplies, planAsReply } from "./sideChats";
@@ -2412,7 +2413,10 @@ export default function ChatView(props: {
     if (!props.sideOf && !props.cockpit) add("resume", () => emit(SESSION_HISTORY));
     if (live() && state.started && pickRidesArgv(chatConfig()?.transport)) add("restart", restart);
     if (chromeOffered()) add("chrome", () => setStatusRequest((n) => n + 1));
-    if (chatConfig()?.transport === "claude_stream_json") add("permissions", openPermissions);
+    if (chatConfig()?.transport === "claude_stream_json") {
+      add("permissions", openPermissions);
+      add("plugin", openPlugins);
+    }
     if (mcpLive() && !props.cockpit)
       add("mcp", () => {
         setStatusRequest((n) => n + 1);
