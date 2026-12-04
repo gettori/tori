@@ -279,6 +279,12 @@ export const SETTINGS: SettingEntry[] = [
     hint: "The agent's own instructions file (CLAUDE.md for Claude), per account. Open, reveal or create it on the agent's page.",
   },
   {
+    id: "agent-permissions",
+    section: "agents",
+    label: "Permissions",
+    hint: "Claude's allow, ask and deny rules across its user, project and local settings files. Edited on Claude's page.",
+  },
+  {
     id: "agent-skills",
     section: "agents",
     label: "Skills",

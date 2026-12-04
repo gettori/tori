@@ -21,6 +21,7 @@ mod chat;
 mod chat_requests;
 mod chats;
 mod checkpoint;
+mod claude_permissions;
 mod cli;
 mod config;
 mod conflict;
@@ -792,6 +793,8 @@ pub fn run() {
             agent_config::agent_config_new,
             agent_config::agent_config_delete,
             agent_plugins::agent_plugins,
+            claude_permissions::claude_permissions,
+            claude_permissions::claude_permissions_edit,
             launch::reveal_in_finder,
             launch::open_in_default_app,
             worktree::create_worktree,
