@@ -633,6 +633,7 @@ export type ChatState = {
   skills: string[];
   agents: string[];
   plugins: ChatPlugin[];
+  autoMemory: string | null;
   plan: PlanItem[];
   /** Tokens the conversation is holding right now, or null before anything has
    *  measured it.
@@ -750,6 +751,7 @@ export function initialChat(sessionId: string, answerQuestionsInline = true): Ch
     skills: [],
     agents: [],
     plugins: [],
+    autoMemory: null,
     plan: [],
     contextTokens: null,
     lastTurnUsage: null,
@@ -1318,6 +1320,8 @@ function foldEvent(s: ChatState, ev: ChatEvent) {
       s.skills = stringList(ev.extra, "skills");
       s.agents = stringList(ev.extra, "agents");
       s.plugins = chatPlugins(ev.extra);
+      const memory = (ev.extra?.memoryPaths as { auto?: unknown } | undefined)?.auto;
+      s.autoMemory = typeof memory === "string" ? memory : null;
       s.models = ev.models;
       s.modes = ev.modes;
       s.fastModeState = ev.fastModeState;

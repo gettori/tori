@@ -768,6 +768,8 @@ export const COMMANDS: Command[] = [
     name: "plugin",
     aliases: ["plugins"],
   }),
+  chatOnly("chat-memory", "Open Claude's memory files", { name: "memory" }),
+  chatOnly("chat-hooks", "Show Claude's hooks", { name: "hooks" }),
   chatOnly("chat-status", "Show this session's account, servers and usage", { name: "status" }),
   chatOnly("chat-copy", "Copy the last reply, or the Nth latest", { name: "copy", hint: "[n]" }),
   chatOnly("chat-export", "Save this conversation as Markdown", { name: "export" }),

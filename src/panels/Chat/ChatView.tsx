@@ -34,6 +34,7 @@ import UsageReadout from "./UsageReadout";
 import ChromeSwitch, { CHROME_SERVER, type ChromeAsked } from "./ChromeSwitch";
 import { openPermissions } from "../Settings/panes/AgentsPane/AgentPermissions";
 import { openPlugins } from "../Settings/panes/AgentsPane/AgentPlugins";
+import { openHooks } from "../Settings/panes/AgentsPane/AgentHooks";
 import StatusStrip from "./StatusStrip";
 import ModeSelector from "./ModeSelector";
 import { lastReplies, planAsReply } from "./sideChats";
@@ -2391,7 +2392,7 @@ export default function ChatView(props: {
     (chatConfig()?.chrome_args?.length ?? 0) > 0 &&
     !!state.account?.subscriptionType;
   const mcpLive = () => live() && state.ready && chatConfig()?.transport === "claude_stream_json";
-  const [mcpAsked, setMcpAsked] = createSignal(false);
+  const [detailsAsked, setDetailsAsked] = createSignal(false);
   const chromeServer = () => state.mcpServers.find((s) => s.name === CHROME_SERVER);
   const setChrome = (on: boolean) =>
     saveSettings({ ...settings, chatDefaults: { ...settings.chatDefaults, chrome: on } }).then(restart, (e) =>
@@ -2416,11 +2417,17 @@ export default function ChatView(props: {
     if (chatConfig()?.transport === "claude_stream_json") {
       add("permissions", openPermissions);
       add("plugin", openPlugins);
+      add("hooks", openHooks);
+      if (!props.cockpit)
+        add("memory", () => {
+          setStatusRequest((n) => n + 1);
+          setDetailsAsked(true);
+        });
     }
     if (mcpLive() && !props.cockpit)
       add("mcp", () => {
         setStatusRequest((n) => n + 1);
-        setMcpAsked(true);
+        setDetailsAsked(true);
       });
     if (props.started && !props.cockpit) {
       add("diff", () => setShowDiff(true));
@@ -2933,8 +2940,9 @@ export default function ChatView(props: {
                     profile={resolvedProfile()}
                     profileLabel={profileLabel(props.agentId, resolvedProfile())}
                     liveSessionId={mcpLive() ? props.sessionId : undefined}
-                    openNow={mcpAsked()}
-                    onOpenedNow={() => setMcpAsked(false)}
+                    autoMemory={chatConfig()?.transport === "claude_stream_json" ? state.autoMemory : undefined}
+                    openNow={detailsAsked()}
+                    onOpenedNow={() => setDetailsAsked(false)}
                   />
                 </>
               }

@@ -398,7 +398,7 @@ fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     })
 }
 
-fn home_for(profile: Option<&str>) -> Result<PathBuf, String> {
+pub(crate) fn home_for(profile: Option<&str>) -> Result<PathBuf, String> {
     let adapter = crate::agents::find("claude").ok_or("no claude adapter")?;
     let homes = crate::agent_config::homes_for(&adapter);
     let wanted = profile.unwrap_or(crate::accounts::DEFAULT_PROFILE_ID);
@@ -416,6 +416,72 @@ pub fn claude_permissions(profile: Option<String>, project: Option<String>) -> R
     Ok([Scope::User, Scope::Project, Scope::Local]
         .into_iter()
         .filter_map(|scope| path_of(scope, &home, project).map(|p| read_scope(scope, &p)))
+        .collect())
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Hook {
+    pub event: String,
+    pub matcher: Option<String>,
+    pub kind: String,
+    pub detail: Option<String>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeHooks {
+    pub scope: Scope,
+    pub path: String,
+    pub hooks: Vec<Hook>,
+    pub unreadable: Option<String>,
+}
+
+fn hooks_in(doc: &Value) -> Vec<Hook> {
+    let Some(events) = doc["hooks"].as_object() else {
+        return Vec::new();
+    };
+    let text = |v: &Value, key: &str| v[key].as_str().map(str::to_string);
+    events
+        .iter()
+        .flat_map(|(event, groups)| {
+            groups.as_array().into_iter().flatten().flat_map(move |group| {
+                let matcher = text(group, "matcher").filter(|m| !m.is_empty());
+                group["hooks"].as_array().into_iter().flatten().map(move |h| Hook {
+                    event: event.clone(),
+                    matcher: matcher.clone(),
+                    kind: text(h, "type").unwrap_or_else(|| "command".into()),
+                    detail: ["command", "prompt", "url"].iter().find_map(|k| text(h, k)),
+                })
+            })
+        })
+        .collect()
+}
+
+#[tauri::command(async)]
+pub fn claude_hooks(profile: Option<String>, project: Option<String>) -> Result<Vec<ScopeHooks>, String> {
+    let home = home_for(profile.as_deref())?;
+    let project = project.as_deref().map(Path::new);
+    Ok([Scope::User, Scope::Project, Scope::Local]
+        .into_iter()
+        .filter_map(|scope| path_of(scope, &home, project).map(|p| (scope, p)))
+        .map(|(scope, path)| {
+            let (hooks, unreadable) = match std::fs::read_to_string(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), None),
+                Err(e) => (Vec::new(), Some(e.to_string())),
+                Ok(text) if text.trim().is_empty() => (Vec::new(), None),
+                Ok(text) => match serde_json::from_str::<Value>(&text) {
+                    Ok(doc) => (hooks_in(&doc), None),
+                    Err(e) => (Vec::new(), Some(e.to_string())),
+                },
+            };
+            ScopeHooks {
+                scope,
+                path: path.to_string_lossy().into_owned(),
+                hooks,
+                unreadable,
+            }
+        })
         .collect())
 }
 
