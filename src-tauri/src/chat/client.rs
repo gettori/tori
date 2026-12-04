@@ -198,6 +198,10 @@ impl Chats {
         call("set_mode", json!({ "session_id": session_id, "mode": mode }))
     }
 
+    pub fn mcp(&self, session_id: &str, action: &super::mcp::McpAction) -> Result<Value, String> {
+        call("mcp", json!({ "session_id": session_id, "action": action }))
+    }
+
     pub fn grant_dirs(&self, session_id: &str, dirs: &[String]) -> Result<(), String> {
         call("grant_dirs", json!({ "session_id": session_id, "dirs": dirs }))
     }

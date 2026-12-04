@@ -2220,6 +2220,12 @@ button.diffHunkHeader:hover {
   opacity: 0;
 }
 
+.detailsActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tori-space-1);
+}
+
 .detailsRow:hover .detailsRemove,
 .detailsRemove:focus-visible {
   opacity: 1;

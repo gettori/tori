@@ -236,6 +236,12 @@ pub trait AgentTransport: Send {
     fn grant_dirs(&mut self, _dirs: &[String]) -> Result<(), String> {
         Err("this agent cannot be given a folder while it runs".into())
     }
+
+    /// Ask the running session about its MCP servers. The receiver yields the
+    /// agent's `control_response` and closes if the child goes first.
+    fn mcp(&mut self, _action: &super::mcp::McpAction) -> Result<std::sync::mpsc::Receiver<serde_json::Value>, String> {
+        Err("this agent's MCP servers cannot be managed from a session".into())
+    }
 }
 
 /// The trait's test double. It lives beside the trait rather than in the host's

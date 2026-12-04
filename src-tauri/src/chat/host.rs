@@ -1758,6 +1758,29 @@ impl ChatHost {
         })
     }
 
+    // The wait happens with the transport unlocked, so a slow server never
+    // holds up a send.
+    pub fn mcp(&self, session_id: &str, action: &super::mcp::McpAction) -> Result<serde_json::Value, String> {
+        let transport = lock(&self.sessions)
+            .get(session_id)
+            .map(|e| e.transport.clone())
+            .ok_or_else(|| format!("no live chat session {session_id}"))?;
+        let reply = lock(&transport).mcp(action)?;
+        let response = reply
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .map_err(|e| match e {
+                std::sync::mpsc::RecvTimeoutError::Timeout => "the agent did not answer within 30 seconds".to_string(),
+                std::sync::mpsc::RecvTimeoutError::Disconnected => "the session ended before answering".to_string(),
+            })?;
+        match response["subtype"].as_str() {
+            Some("error") => Err(response["error"].as_str().unwrap_or("the agent refused").to_string()),
+            _ => Ok(response
+                .get("response")
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({}))),
+        }
+    }
+
     pub fn grant_dirs(&self, session_id: &str, dirs: &[String]) -> Result<(), String> {
         let transport = lock(&self.sessions)
             .get(session_id)
