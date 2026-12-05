@@ -43,6 +43,10 @@ export function windowDragStart(e: MouseEvent) {
   if (e.button !== 0 || e.defaultPrevented) return;
   const target = e.target as Element | null;
   if (!target || typeof target.closest !== "function") return;
+  // Solid delegates portal events through the owner tree, so a press inside a
+  // dialog or menu opened from the chrome lands here without being in it.
+  const surface = e.currentTarget as Node | null;
+  if (surface && !surface.contains(target)) return;
   if (target.closest(INTERACTIVE)) return;
   // One mousedown carries both gestures, the way Tauri's own drag region reads
   // them: `detail` is 2 on the second press of a double click.
