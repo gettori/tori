@@ -6,6 +6,7 @@ import {
   rowSide,
   submitBlock,
   SELF_AUTHORED_REASON,
+  UNKNOWN_AUTHOR_REASON,
   EMPTY_BODY_REASON,
 } from "./pendingReview";
 import { newSideLines, oldSideLines } from "./reviewThreads";
@@ -150,7 +151,7 @@ describe("submitBlock", () => {
     // Not-yet-known is not known-different. Offering approve here ships a
     // button whose only outcome is a 422.
     const args = { body: "looks good", comments: [], selfAuthored: null, supported: true };
-    expect(submitBlock({ ...args, event: "approve" })).toBe(SELF_AUTHORED_REASON);
+    expect(submitBlock({ ...args, event: "approve" })).toBe(UNKNOWN_AUTHOR_REASON);
     expect(submitBlock({ ...args, event: "comment" })).toBeNull();
   });
 

@@ -117,6 +117,7 @@ export function reviewBlock(input: { staleCount: number; drifted: boolean }): st
  *  next to it. */
 export const UNSUPPORTED_REASON = "This host has no such verdict.";
 export const SELF_AUTHORED_REASON = "GitHub does not accept this on your own pull request.";
+export const UNKNOWN_AUTHOR_REASON = "Still checking who opened this pull request.";
 export const EMPTY_BODY_REASON = "Requesting changes needs a summary saying what to change.";
 
 /** Why this verdict cannot be submitted right now, or null if it can.
@@ -144,7 +145,8 @@ export function submitBlock(input: {
 }): string | null {
   if (!input.supported) return UNSUPPORTED_REASON;
   const verdict = input.event === "approve" || input.event === "requestChanges";
-  if (verdict && input.selfAuthored !== false) return SELF_AUTHORED_REASON;
+  if (verdict && input.selfAuthored === null) return UNKNOWN_AUTHOR_REASON;
+  if (verdict && input.selfAuthored) return SELF_AUTHORED_REASON;
   if (input.event === "requestChanges" && !input.body.trim()) return EMPTY_BODY_REASON;
   if (input.event === "comment" && !input.body.trim() && input.comments.length === 0) {
     return "Write a summary or leave a line comment first.";

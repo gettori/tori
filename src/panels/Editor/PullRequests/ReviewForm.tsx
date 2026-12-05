@@ -12,6 +12,7 @@ import { emitWith, OPEN_IN_EDITOR, type OpenInEditor } from "../../../utils/even
 import { prDiffTabId } from "../../../utils/syntheticTabs";
 import { forgeCapabilities, forgeViewer, pollNow, unitStatusForPr } from "../../../utils/forgeStatus";
 import { anchorLabel, isSelfAuthored, reviewBlock, submitBlock } from "../../../utils/pendingReview";
+import { projectPathFor } from "../../../utils/sessionActivity";
 import {
   clearDraft,
   headDrift,
@@ -47,7 +48,10 @@ const VERDICTS: { value: ReviewEvent; label: string; description: string }[] = [
 
 export default function ReviewForm(props: { workspace: string; number: number }) {
   const entry = createMemo(() => prEntry(props.workspace, props.number));
-  const pr = createMemo(() => unitStatusForPr(props.workspace, props.number)?.pullRequest ?? entry().pr);
+  // The poll files statuses under the project, not the worktree on screen.
+  const pr = createMemo(
+    () => unitStatusForPr(projectPathFor(props.workspace) ?? props.workspace, props.number)?.pullRequest ?? entry().pr,
+  );
 
   const pending = () => entry().pending;
   const staleCount = () => pending().filter((c) => c.anchor !== "ok").length;
