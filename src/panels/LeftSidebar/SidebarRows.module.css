@@ -645,7 +645,7 @@ button.moreRow {
 }
 
 .row.project:hover .rowMenu,
-.rowMenu:has([data-expanded]) {
+.row.project:has([data-expanded]) .rowMenu {
   display: inline-flex;
 }
 
