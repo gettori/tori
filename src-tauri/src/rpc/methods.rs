@@ -149,7 +149,14 @@ pub fn sessions_rows(indexed: Vec<SessionMeta>, params: &ListParams, from: Joine
         true => Default::default(),
         false => (from.spaces)(),
     };
+    let sides = match rows.is_empty() {
+        true => Default::default(),
+        false => crate::side_chats::all(),
+    };
     for row in &mut rows {
+        if let Some(parent) = row["id"].as_str().and_then(|id| sides.get(id)) {
+            row["side_of"] = json!(parent);
+        }
         if let Some(levers) = row["id"].as_str().and_then(from.levers) {
             row["model"] = json!(levers.model);
             row["permission_mode"] = json!(levers.mode);
@@ -1454,7 +1461,14 @@ impl DaemonBackend {
             _ => None,
         };
         let mode = mode.or_else(|| read_only.then(|| read_only_mode(&picked.agent)).flatten());
-        if let Some(from) = &params.fork {
+        let side_of = params.side.clone();
+        if side_of.is_some() && (params.fork.is_some() || background) {
+            return Err(refused(
+                "a side chat is its own fork, and runs in the foreground".to_string(),
+            ));
+        }
+        let fork = params.fork.clone().or_else(|| side_of.clone());
+        if let Some(from) = &fork {
             let source = listed_sessions(&self.composer.index, None)
                 .into_iter()
                 .find(|m| &m.id == from)
@@ -1472,7 +1486,7 @@ impl DaemonBackend {
             agent_id: picked.agent.clone(),
             cwd: folder.clone(),
             resume: false,
-            fork_from: params.fork.clone(),
+            fork_from: fork,
             profile: crate::chat::pick::tab_profile(&picked.profile),
             model,
             mode,
@@ -1481,7 +1495,8 @@ impl DaemonBackend {
             visible: false,
             background,
             spawner: spawner.clone(),
-            side_of: None,
+            side_of: side_of.clone(),
+            restart: false,
         };
         let host = &self.chats.host;
         let spawned = crate::chat::commands::spawn_session(host, request, Box::new(|_| {})).map_err(refused)?;
@@ -1513,6 +1528,7 @@ impl DaemonBackend {
             "background": background,
             "spawner": spawner,
             "name": name,
+            "sideOf": side_of,
         });
         self.offer(adopt);
         let proposal = crate::project_config::proposal(Path::new(&folder)).word();
@@ -1587,6 +1603,7 @@ impl DaemonBackend {
             background: false,
             spawner: None,
             side_of: None,
+            restart: false,
         };
         let spawned =
             crate::chat::commands::spawn_session(&self.chats.host, request, Box::new(|_| {})).map_err(refused)?;
@@ -2214,7 +2231,10 @@ impl Backend for DaemonBackend {
             .folder
             .and_then(|folder| crate::settings::get_settings().chat.remove(&folder));
         Ok(json!({
-            "agents": chats.iter().map(|a| json!({ "id": a.id, "label": a.label })).collect::<Vec<_>>(),
+            "agents": chats
+                .iter()
+                .map(|a| json!({ "id": a.id, "label": a.label, "side_chat": crate::chat::side::read_only(&a.id).is_some() }))
+                .collect::<Vec<_>>(),
             "remembered": remembered_chat(prefs, |id| chats.iter().any(|a| a.id == id)),
         }))
     }

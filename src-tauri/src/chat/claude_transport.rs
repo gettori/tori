@@ -24,11 +24,11 @@
 //!   * **stderr says something.** Kept as a bounded tail and attached to the
 //!     death message, so "exited with status 1" comes with the reason.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -37,6 +37,7 @@ use serde_json::{json, Value};
 use crate::agents::ChatEffortExtra;
 
 use super::claude::ClaudeMapper;
+use super::mcp::McpAction;
 use super::model::{
     file_ref_locator, ref_note, refs_first, ChatConfigValue, ChatEvent, ChatQuestion, ContentBlock, PermissionDecision,
     PermissionMode, PermissionScope, PermissionSuggestion, QuestionAnswer,
@@ -103,6 +104,8 @@ struct Shared {
     /// request id, so a refusal can name the mode it refused. Dropped on the
     /// response either way, so it holds at most one entry per unanswered switch.
     mode_requests: Mutex<HashMap<String, PermissionMode>>,
+    control_waiters: Mutex<HashMap<String, mpsc::Sender<Value>>>,
+    reload_requests: Mutex<HashSet<String>>,
     parked_questions: Mutex<HashMap<String, Vec<ChatQuestion>>>,
 }
 
@@ -315,6 +318,8 @@ impl ClaudeTransport {
                 pending: Mutex::new(HashMap::new()),
                 parked_questions: Mutex::new(HashMap::new()),
                 mode_requests: Mutex::new(HashMap::new()),
+                control_waiters: Mutex::new(HashMap::new()),
+                reload_requests: Mutex::new(HashSet::new()),
                 settled: Condvar::new(),
                 granted_rules: Mutex::new(HashMap::new()),
             }),
@@ -487,6 +492,27 @@ fn guarded<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn deliver_reply(shared: &Shared, frame: &Value) {
+    if frame["type"].as_str() != Some("control_response") {
+        return;
+    }
+    let response = &frame["response"];
+    let Some(id) = response["request_id"].as_str() else {
+        return;
+    };
+    if let Some(waiter) = guarded(&shared.control_waiters).remove(id) {
+        let _ = waiter.send(response.clone());
+    }
+}
+
+fn reload_answered(shared: &Shared, frame: &Value) -> bool {
+    frame["type"].as_str() == Some("control_response")
+        && frame["response"]["subtype"].as_str() == Some("success")
+        && frame["response"]["request_id"]
+            .as_str()
+            .is_some_and(|id| guarded(&shared.reload_requests).remove(id))
+}
+
 /// A `set_permission_mode` the CLI answered with an error, as the event saying
 /// so. The bookkeeping is dropped on any response, success included: a switch
 /// that landed is confirmed by the next `system/init` instead.
@@ -646,6 +672,8 @@ impl AgentTransport for ClaudeTransport {
                             if let Some(refused) = mode_refusal(&shared, &frame) {
                                 emit(&sink, refused);
                             }
+                            deliver_reply(&shared, &frame);
+                            let reloaded = reload_answered(&shared, &frame);
                             for mut event in mapper.map(&frame) {
                                 // The mapper turns the frame into an event; the
                                 // deadline is armed here, because the transport
@@ -682,6 +710,9 @@ impl AgentTransport for ClaudeTransport {
                                 }
                                 emit(&sink, event);
                             }
+                            if reloaded {
+                                emit(&sink, mapper.catalogue());
+                            }
                         }
                         // Non-fatal on purpose: a single malformed frame is worth
                         // reporting, not worth killing a live session over.
@@ -709,6 +740,8 @@ impl AgentTransport for ClaudeTransport {
                 if let Ok(mut questions) = shared.parked_questions.lock() {
                     questions.clear();
                 }
+                guarded(&shared.control_waiters).clear();
+                guarded(&shared.reload_requests).clear();
                 // EOF on stdout means the child is going away. Report it exactly
                 // once: a `close()` that already ended the session has nothing
                 // to add, and a second fatal event would confuse the host's reap.
@@ -815,6 +848,41 @@ impl AgentTransport for ClaudeTransport {
                 "settings": { "permissions": { "additionalDirectories": dirs } },
             },
         }))
+    }
+
+    fn reloads_plugins(&self) -> bool {
+        true
+    }
+
+    // Measured on 2.1.336: the reply carries the new `commands`.
+    fn reload_plugins(&mut self) -> Result<(), String> {
+        let request_id = self.next_request_id();
+        guarded(&self.shared.reload_requests).insert(request_id.clone());
+        let sent = self.write_frame(&json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": { "subtype": "reload_plugins" },
+        }));
+        if sent.is_err() {
+            guarded(&self.shared.reload_requests).remove(&request_id);
+        }
+        sent
+    }
+
+    fn mcp(&mut self, action: &McpAction) -> Result<mpsc::Receiver<Value>, String> {
+        let request_id = self.next_request_id();
+        let (tx, rx) = mpsc::channel();
+        guarded(&self.shared.control_waiters).insert(request_id.clone(), tx);
+        let sent = self.write_frame(&json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": action.request(),
+        }));
+        if let Err(e) = sent {
+            guarded(&self.shared.control_waiters).remove(&request_id);
+            return Err(e);
+        }
+        Ok(rx)
     }
 
     /// Abandon the running turn, withdrawing any question it left open.
@@ -968,6 +1036,8 @@ pub mod tests {
             granted_rules: Mutex::new(HashMap::new()),
             parked_questions: Mutex::new(HashMap::new()),
             mode_requests: Mutex::new(HashMap::new()),
+            control_waiters: Mutex::new(HashMap::new()),
+            reload_requests: Mutex::new(HashSet::new()),
         })
     }
 

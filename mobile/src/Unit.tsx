@@ -90,7 +90,7 @@ export function unitSessions(
   topic?: Pick<Topic, "id" | "home">,
 ) {
   const owned = (row: SessionRow) =>
-    units().some((unit) => atUnit(row, unit)) || (!!topic && row.home?.topic === topic.id);
+    !row.side_of && (units().some((unit) => atUnit(row, unit)) || (!!topic && row.home?.topic === topic.id));
   const folders = () => [...units().map((unit) => unit.folder), ...(topic?.home ? [topic.home] : [])];
   const here = () => live().filter(owned);
   const earlier = createDeferred<SessionRow[] | undefined>(

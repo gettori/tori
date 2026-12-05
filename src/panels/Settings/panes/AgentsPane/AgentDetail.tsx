@@ -40,6 +40,8 @@ import OverlayScroll from "../../../../components/Scrollbar/OverlayScroll";
 import AgentAccounts, { type AccountsView } from "./AgentAccounts";
 import AgentFiles from "./AgentFiles";
 import AgentPlugins from "./AgentPlugins";
+import AgentPermissions from "./AgentPermissions";
+import AgentHooks from "./AgentHooks";
 import styles from "../../Settings.module.css";
 
 // What each published key means, since the value alone is deliberately terse.
@@ -765,6 +767,11 @@ export default function AgentDetail(props: {
           record is the only source a page with no session has. */}
       <Show when={!setupMode()}>
         <AgentPlugins agentId={a().id} accountsNonce={accountsChanged()} />
+      </Show>
+
+      <Show when={!setupMode() && findAdapter(a().id).chat?.transport === "claude_stream_json"}>
+        <AgentPermissions projectRoot={props.projectRoot} />
+        <AgentHooks projectRoot={props.projectRoot} />
       </Show>
 
       <div class={styles.groupHead}>

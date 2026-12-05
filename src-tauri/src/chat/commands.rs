@@ -6,7 +6,7 @@
 //! [[lesson_pure_core_for_global_stores]] describes.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use tauri::ipc::Channel;
@@ -234,6 +234,7 @@ pub async fn chat_spawn(
     // The chat this side chat forked from, carried on every spawn and resume so
     // the read-only lock is back before the child starts.
     side_of: Option<String>,
+    restart: Option<bool>,
     on_event: Channel<serde_json::Value>,
 ) -> Result<SpawnResult, String> {
     let chats = state.inner().0.clone();
@@ -253,6 +254,7 @@ pub async fn chat_spawn(
         background: background.unwrap_or(false),
         spawner,
         side_of,
+        restart: restart.unwrap_or(false),
     };
     crate::exec::blocking("chat_spawn", move || chats.spawn_webview(req, on_event)).await
 }
@@ -277,6 +279,8 @@ pub struct SpawnRequest {
     pub spawner: Option<String>,
     #[serde(default)]
     pub side_of: Option<String>,
+    #[serde(default)]
+    pub restart: bool,
 }
 
 // A side chat is a person's question, never an unattended worker.
@@ -305,11 +309,18 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
         background,
         spawner,
         side_of,
+        restart,
     } = req;
     let adapter = agents::find(&agent_id).ok_or_else(|| format!("unknown agent {agent_id}"))?;
+    let side_of = match side_of {
+        Some(parent) => Some(parent),
+        None if resume => crate::side_chats::parent(&session_id)?,
+        None => None,
+    };
     let side = match &side_of {
         Some(parent) => {
             let how = side_mode(&agent_id, background)?;
+            crate::side_chats::record(&session_id, parent)?;
             super::side::mark(&session_id, parent, how);
             Some(how)
         }
@@ -329,6 +340,7 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
     // already ours, and re-claiming would report `AlreadyMineFocus` and refuse to
     // rewire the tab that is asking.
     let live = host.is_live(&session_id);
+    let restarting = live && restart;
 
     // **A remount rewires and stops.** Everything below builds a *new* capture
     // bridge, and the running child cannot be told about it: the socket path it
@@ -336,7 +348,7 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
     // the process. Falling through would install a second server, tear the live
     // one down, and leave the child talking to a socket that had just been shut
     // down - every diff silently lost for the rest of the session.
-    if live {
+    if live && !restart {
         let spawned = host.spawn(
             &session_id,
             &tab_id,
@@ -372,7 +384,12 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
     // the removal guard reads. The transcript is looked up only when there is
     // one to look up: a fresh session has no file and no opinion to overrule.
     let home = crate::topic_home::launch_for(&crate::topics::Store::default_location(), &cwd);
-    let extra_dirs = with_member_roots(extra_dirs, home.as_ref());
+    let mut extra_dirs = with_member_roots(extra_dirs, home.as_ref());
+    for dir in host.granted_dirs(&session_id) {
+        if !extra_dirs.contains(&dir) {
+            extra_dirs.push(dir);
+        }
+    }
 
     let source = fork_from.as_deref().unwrap_or(session_id.as_str());
     let found = (resume || fork_from.is_some())
@@ -381,7 +398,9 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
     let profile_id = resolve_profile(profile.as_deref(), found.as_ref().map(|t| t.profile.as_str()))?;
     let profile_env = crate::accounts::profile_env(&adapter, &crate::accounts::load(), Some(&profile_id))?;
 
-    let ownership = {
+    let ownership = if restarting {
+        ClaimOutcome::Granted { contested: false }
+    } else {
         let want = Claim {
             surface: Surface::Chat,
             tab_id: tab_id.clone(),
@@ -454,6 +473,11 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
         effort.as_deref(),
         &extra_dirs,
     );
+    // Not for a worker nobody watches or a read-only side chat: the browser
+    // holds the user's sign-ins, and either would act there unseen.
+    if !background && side.is_none() && crate::settings::chrome_in_chats() {
+        args.extend(chat.chrome_args.iter().cloned());
+    }
     // Marked before the child starts, so its first question already reaches the
     // autopilot's watcher; `session.spawn` only learns the id after the spawn.
     if background {
@@ -518,7 +542,7 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
     // inherits this without a line of code.
     let mirror =
         matches!(chat.transport, ChatTransport::Acp).then(|| Arc::new(Mirror::at(acp_sessions::log_path(&session_id))));
-    let spawned = host.spawn(&session_id, &tab_id, emit, spec, mirror, move || {
+    let make = move || {
         make_transport(
             transport,
             &id_for_factory,
@@ -529,7 +553,12 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
             fork_for_factory.clone(),
             mode_pin.clone(),
         )
-    });
+    };
+    let spawned = if restarting {
+        host.restart(&session_id, &tab_id, emit, spec, make)
+    } else {
+        host.spawn(&session_id, &tab_id, emit, spec, mirror, make)
+    };
     let spawned = match spawned {
         Ok(s) => s,
         Err(e) => {
@@ -905,6 +934,72 @@ pub async fn chat_set_mode(
     mode: PermissionMode,
 ) -> Result<(), String> {
     state.0.set_mode(&session_id, mode)
+}
+
+#[tauri::command(async)]
+pub fn chat_mcp(
+    state: State<'_, ChatState>,
+    session_id: String,
+    action: super::mcp::McpAction,
+) -> Result<serde_json::Value, String> {
+    state.0.mcp(&session_id, &action)
+}
+
+#[tauri::command(async)]
+pub fn chat_reload_plugins(state: State<'_, ChatState>) -> Result<(), String> {
+    state.0.reload_plugins()
+}
+
+#[tauri::command(async)]
+pub fn chat_grant_dir(
+    state: State<'_, ChatState>,
+    session_id: String,
+    cwd: String,
+    path: Option<String>,
+) -> Result<Option<String>, String> {
+    let picked = match path {
+        Some(p) => p,
+        None => match crate::config::pick_folder(Some("Choose a folder to give this chat".into()))? {
+            Some(p) => p,
+            None => return Ok(None),
+        },
+    };
+    let dir = resolve_dir(&picked, Path::new(&cwd))?;
+    state.0.grant_dirs(&session_id, std::slice::from_ref(&dir))?;
+    Ok(Some(dir))
+}
+
+fn resolve_dir(typed: &str, cwd: &Path) -> Result<String, String> {
+    let typed = typed.trim();
+    let expanded = match typed.strip_prefix("~") {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => dirs::home_dir()
+            .ok_or("no home folder")?
+            .join(rest.trim_start_matches('/')),
+        _ => cwd.join(typed),
+    };
+    let dir = expanded.canonicalize().map_err(|e| format!("{typed}: {e}"))?;
+    if !dir.is_dir() {
+        return Err(format!("{typed} is not a folder"));
+    }
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+#[tauri::command(async)]
+pub fn chat_export_markdown(markdown: String, suggested_name: String) -> Result<Option<String>, String> {
+    let quoted = suggested_name.replace('\\', "\\\\").replace('"', "\\\"");
+    let out = std::process::Command::new("osascript")
+        .args([
+            "-e",
+            &format!("POSIX path of (choose file name with prompt \"Save conversation as\" default name \"{quoted}\")"),
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || path.is_empty() {
+        return Ok(None);
+    }
+    std::fs::write(&path, markdown).map_err(|e| format!("{path}: {e}"))?;
+    Ok(Some(path))
 }
 
 /// Switch one of the agent's own configuration options, by the id it

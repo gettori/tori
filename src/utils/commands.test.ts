@@ -3,6 +3,7 @@ import { describe, it, expect } from "vite-plus/test";
 // and `?raw` is how the other source-inspecting test (revertGuard) does it.
 import commandsSource from "./commands.ts?raw";
 import catalogSource from "./settingsCatalog.ts?raw";
+import slashSource from "./slashCatalog.ts?raw";
 import { COMMANDS } from "./commands";
 import { SETTINGS } from "./settingsCatalog";
 import * as events from "./events";
@@ -90,10 +91,10 @@ describe("the canonical command table", () => {
     }
   });
 
-  it("only omits `run` for a terminal-scoped command", () => {
-    // The one legitimate case: the focused xterm owns the key, so there is no
-    // table-level action. Anything else missing a `run` is an oversight.
-    for (const c of COMMANDS.filter((c) => !c.run)) {
+  it("only omits `run` for a terminal-scoped or composer-only command", () => {
+    // The focused xterm owns the key, so there is no table-level action.
+    // Anything else missing a `run` is an oversight.
+    for (const c of COMMANDS.filter((c) => !c.run && !(c.hidden && c.slash))) {
       expect(c.scope, `${c.id} has no run and is not terminal-scoped`).toBe("terminal");
     }
   });
@@ -145,13 +146,13 @@ describe("the canonical command table", () => {
     }
   });
 
-  it("imports nothing outside utils/events and the settings catalogue", () => {
+  it("imports nothing outside utils/events and the settings and slash catalogues", () => {
     // Load-bearing, not stylistic. `hotkeys.ts` derives BINDINGS from this table
     // and TerminalView imports `hotkeys.ts`, so an import added here lands in
     // the terminal's chunk. That is the whole reason every `run` emits an event
     // and `requires` is a tag rather than a store read.
     const imports = [...commandsSource.matchAll(/^import[\s\S]*?from\s+"([^"]+)";$/gm)].map((m) => m[1]);
-    expect([...imports].sort()).toEqual(["./events", "./settingsCatalog"]);
+    expect([...imports].sort()).toEqual(["./events", "./settingsCatalog", "./slashCatalog"]);
   });
 
   it("emits no event nothing listens for", () => {
@@ -173,15 +174,17 @@ describe("the canonical command table", () => {
     }
   });
 
-  it("keeps the settings catalogue free of anything that survives the bundler", () => {
+  it("keeps the settings and slash catalogues free of anything that survives the bundler", () => {
     // The catalogue is admitted above on the terms its own header states: a list
     // of labels. An ordinary import added to it would reach the terminal's chunk
     // through this table, which is exactly what the rule above exists to stop, so
     // it is checked rather than trusted. `import type` is erased and costs
     // nothing.
-    const imports = [...catalogSource.matchAll(/^import\s+(type\s+)?[\s\S]*?from\s+"([^"]+)";$/gm)];
-    const runtime = imports.filter((m) => !m[1]).map((m) => m[2]);
-    expect(runtime).toEqual([]);
+    for (const source of [catalogSource, slashSource]) {
+      const imports = [...source.matchAll(/^import\s+(type\s+)?[\s\S]*?from\s+"([^"]+)";$/gm)];
+      const runtime = imports.filter((m) => !m[1]).map((m) => m[2]);
+      expect(runtime).toEqual([]);
+    }
   });
 });
 

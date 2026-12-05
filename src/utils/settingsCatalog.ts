@@ -279,6 +279,24 @@ export const SETTINGS: SettingEntry[] = [
     hint: "The agent's own instructions file (CLAUDE.md for Claude), per account. Open, reveal or create it on the agent's page.",
   },
   {
+    id: "agent-permissions",
+    section: "agents",
+    label: "Permissions",
+    hint: "Claude's allow, ask and deny rules across its user, project and local settings files. Edited on Claude's page.",
+  },
+  {
+    id: "agent-hooks",
+    section: "agents",
+    label: "Hooks",
+    hint: "Claude's hooks across its user, project and local settings files, by event. Shown on Claude's page, read-only.",
+  },
+  {
+    id: "agent-plugins",
+    section: "agents",
+    label: "Plugins",
+    hint: "The plugins each account has installed. For Claude, install one by name, turn it on or off and set its options on Claude's page.",
+  },
+  {
     id: "agent-skills",
     section: "agents",
     label: "Skills",
@@ -749,6 +767,12 @@ export const SETTINGS: SettingEntry[] = [
     section: "chat",
     label: "Attach long pastes as files",
     hint: "A paste over 30 lines or 3000 characters becomes a file chip. Off keeps every paste in the box.",
+  },
+  {
+    id: "chrome",
+    section: "chat",
+    label: "Let chats use Chrome",
+    hint: "New chats start with Claude in Chrome, so the agent can act in your own Chrome. Needs a claude.ai login and the extension.",
   },
   {
     id: "show-plan",

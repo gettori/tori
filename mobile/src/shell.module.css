@@ -1903,6 +1903,21 @@ li + li > .item {
   text-align: left;
 }
 
+.slashBadge {
+  padding: 0 5px;
+  border-radius: 4px;
+  color: var(--fg-subtle);
+  background: var(--m-chip);
+  font-size: 11px;
+}
+
+.sides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+}
+
 .slashHint {
   overflow: hidden;
   color: var(--fg-subtle);

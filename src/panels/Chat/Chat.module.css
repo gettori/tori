@@ -271,6 +271,18 @@
   display: none;
 }
 
+.chromeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tori-space-3);
+  font-size: var(--tori-text-md);
+}
+
+.chromeStatus {
+  color: var(--fg-muted);
+}
+
 .usageList {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -2208,6 +2220,12 @@ button.diffHunkHeader:hover {
   opacity: 0;
 }
 
+.detailsActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tori-space-1);
+}
+
 .detailsRow:hover .detailsRemove,
 .detailsRemove:focus-visible {
   opacity: 1;
@@ -3444,6 +3462,15 @@ button.diffHunkHeader:hover {
   flex: none;
   color: var(--fg-subtle);
   font-family: var(--tori-font-mono);
+}
+
+.completionBadge {
+  flex: none;
+  padding: 0 calc(5px * var(--ui-scale));
+  border: 1px solid var(--border-default);
+  border-radius: var(--tori-radius-sm);
+  color: var(--fg-muted);
+  font-size: var(--tori-text-xs);
 }
 
 .completionDesc {

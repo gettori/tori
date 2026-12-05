@@ -72,6 +72,8 @@ export type ChatConfig = {
   effort_args: string[];
   mode_args: string[];
   add_dir_args: string[];
+  // Optional in the mirror so a test literal need not spell it.
+  chrome_args?: string[];
   // Effort levels Tori measured that this agent never advertises. Empty for
   // every agent nobody has measured, which is all of them but claude.
   effort_extras: ChatEffortExtra[];

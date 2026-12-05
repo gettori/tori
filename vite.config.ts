@@ -141,6 +141,7 @@ export default defineConfig(async ({ command }) => ({
             "flagsOf",
             "debounce",
             "listen",
+            "offerTori",
             "omit",
             "on",
             "onDebugChange",

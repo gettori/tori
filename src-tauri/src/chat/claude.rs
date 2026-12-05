@@ -648,6 +648,13 @@ impl ClaudeMapper {
         }]
     }
 
+    pub fn catalogue(&self) -> ChatEvent {
+        ChatEvent::SlashCommands {
+            session_id: self.session_id.clone(),
+            commands: self.command_catalogue.clone(),
+        }
+    }
+
     /// An answered control request is the first proof the child is alive:
     /// `system/init` does not arrive until the first turn starts, so without
     /// this a freshly opened chat has no liveness signal at all until the user

@@ -15,6 +15,7 @@
 // terms: it is a list of labels that imports nothing at runtime, which
 // `commands.test.ts` checks rather than takes on trust.
 import { SECTION_TITLES, SETTINGS, SETTING_TABS } from "./settingsCatalog";
+import { SLASH, type SlashSpec } from "./slashCatalog";
 import {
   emit,
   emitWith,
@@ -234,7 +235,16 @@ export type Command = {
    *  to mean anything). Still dispatched, still listed in the sheet. */
   hidden?: boolean;
   keywords?: string[];
+  slash?: SlashSpec;
 };
+
+const chatOnly = (id: string): Command => ({
+  id,
+  label: SLASH[id].label,
+  group: "session",
+  hidden: true,
+  slash: SLASH[id],
+});
 
 const cmd = (key: string) => (e: KeyboardEvent) =>
   e.metaKey && !e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === key;
@@ -690,6 +700,7 @@ export const COMMANDS: Command[] = [
     group: "session",
     run: () => emit(SESSION_HISTORY),
     requires: ["frontFolder"],
+    slash: SLASH["session-history"],
   },
   {
     id: "continue-in-chat",
@@ -734,6 +745,23 @@ export const COMMANDS: Command[] = [
     run: () => emit(STOP_READING),
     requires: ["localSpeech", "reading"],
   },
+  // Composer-only: each needs the session it was typed in, which no palette
+  // row has, so ChatView runs them and they carry no `run`.
+  chatOnly("chat-btw"),
+  chatOnly("chat-fork"),
+  chatOnly("chat-diff"),
+  chatOnly("chat-plan"),
+  chatOnly("chat-add-dir"),
+  chatOnly("chat-restart"),
+  chatOnly("chat-chrome"),
+  chatOnly("chat-mcp"),
+  chatOnly("chat-permissions"),
+  chatOnly("chat-plugin"),
+  chatOnly("chat-memory"),
+  chatOnly("chat-hooks"),
+  chatOnly("chat-status"),
+  chatOnly("chat-copy"),
+  chatOnly("chat-export"),
 
   // --- Editor -------------------------------------------------------------
   //

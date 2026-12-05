@@ -90,6 +90,9 @@ const DETAIL_PAGE_ENTRIES = [
   "agent-commands",
   "agent-subagents",
   "agent-settings-file",
+  "agent-permissions",
+  "agent-plugins",
+  "agent-hooks",
 ];
 
 const tabs = () => [...document.querySelectorAll('[role="tab"]')] as HTMLElement[];

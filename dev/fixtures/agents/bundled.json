@@ -73,6 +73,9 @@
         "--add-dir",
         "{dir}"
       ],
+      "chrome_args": [
+        "--chrome"
+      ],
       "untrusted_args": [
         "--setting-sources",
         "user"
@@ -238,6 +241,7 @@
       "effort_args": [],
       "mode_args": [],
       "add_dir_args": [],
+      "chrome_args": [],
       "untrusted_args": [],
       "effort_extras": [],
       "split_model_names": false,
@@ -315,6 +319,7 @@
       "effort_args": [],
       "mode_args": [],
       "add_dir_args": [],
+      "chrome_args": [],
       "untrusted_args": [],
       "effort_extras": [],
       "split_model_names": false,
@@ -383,6 +388,7 @@
       "effort_args": [],
       "mode_args": [],
       "add_dir_args": [],
+      "chrome_args": [],
       "untrusted_args": [],
       "effort_extras": [],
       "split_model_names": true,
@@ -454,6 +460,7 @@
       "effort_args": [],
       "mode_args": [],
       "add_dir_args": [],
+      "chrome_args": [],
       "untrusted_args": [],
       "effort_extras": [],
       "split_model_names": true,

@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vite-plus/test";
+import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { createMemo, createSignal, createStore } from "solid-js";
 import { render } from "../../test/harness";
 import { renderCost, renderDrift, rerunBudget, rowsChurned } from "../../test/perfCounters";
@@ -14,6 +14,11 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => []),
   convertFileSrc: (path: string) => `asset://${path}`,
 }));
+
+// Each sent prompt's field reconfigures once its lazy highlighting module
+// arrives. On a slow runner that lands after the settle and is counted as the
+// frame's own work, so it is loaded before anything mounts.
+beforeAll(() => import("./composerFieldRich"));
 
 const SESSION = "render-budget";
 const TURNS = 200;

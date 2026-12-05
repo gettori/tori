@@ -31,6 +31,10 @@ import Composer, { type ComposerHandle } from "./Composer";
 import LaneStrip, { laneLabel } from "./LaneStrip";
 import PlanCard from "./PlanCard";
 import UsageReadout from "./UsageReadout";
+import ChromeSwitch, { CHROME_SERVER, type ChromeAsked } from "./ChromeSwitch";
+import { openPermissions } from "../Settings/panes/AgentsPane/AgentPermissions";
+import { openPlugins } from "../Settings/panes/AgentsPane/AgentPlugins";
+import { openHooks } from "../Settings/panes/AgentsPane/AgentHooks";
 import StatusStrip from "./StatusStrip";
 import ModeSelector from "./ModeSelector";
 import { lastReplies, planAsReply } from "./sideChats";
@@ -38,6 +42,8 @@ import SendReply from "./SendReply";
 import ConfigMirror from "./ConfigMirror";
 import FollowToggle from "./FollowToggle";
 import SessionMenu from "./SessionMenu";
+import { nthReply, toriSlashMenu, transcriptMarkdown, type ToriAction } from "./toriSlash";
+import { copyText } from "../../utils/clipboard";
 import ModelPicker from "./ModelPicker";
 import { lockedProvider } from "./agentPaletteData";
 import { pendingCard, setPendingCard } from "../../utils/pendingCard";
@@ -159,7 +165,9 @@ import { linkOffer } from "../../utils/mentionLink";
 import { dismissMention } from "../../utils/sessionIssues";
 import { errorText } from "../../utils/issues";
 import {
+  emit,
   emitWith,
+  SESSION_HISTORY,
   NAVIGATE,
   type NavTarget,
   onWith,
@@ -289,6 +297,8 @@ type CheckpointFile = { path: string; shared_with?: string[]; unattributed?: boo
  */
 const FIRST_SEND_DEADLINE_MS = 60_000;
 
+type Launch = "start" | "reconnect" | "restart";
+
 /** Events that only change what the transcript draws. Their side effects read
  *  the event and never the state, so a hidden chat can apply them late. */
 const RENDER_ONLY = new Set<ChatEvent["type"]>([
@@ -351,7 +361,7 @@ export default function ChatView(props: {
   /** The chat this one is a side chat of. Carried on every spawn, resumes
    *  included, so the backend holds it read-only. */
   sideOf?: string;
-  onSideChat?: () => void;
+  onSideChat?: () => { tabId: string };
   /** A session this view watches but does not own, such as the autopilot's:
    *  unmounting leaves it running instead of closing it. */
   detach?: boolean;
@@ -742,6 +752,8 @@ export default function ChatView(props: {
   // arguments. Held out here so the connection control can reach it without
   // lifting the whole event pipeline out of the closure it belongs in.
   let reconnect: (() => void) | undefined;
+  let restartChild: (() => void) | undefined;
+  const [chromeAsked, setChromeAsked] = createSignal<ChromeAsked>("unknown");
   let connectFirst: (() => void) | undefined;
   const [wired, setWired] = createSignal(false);
 
@@ -1152,10 +1164,11 @@ export default function ChatView(props: {
      * session exists on disk by then, and starting it fresh would silently
      * abandon the transcript the panel is still showing.
      */
-    function connect(opts: { reconnect: boolean }) {
+    function connect(how: Launch) {
+      const reconnecting = how !== "start";
       // A reconnect re-attaches to a child that is already running, so only a
       // start answers to the rows the project allows.
-      const refused = opts.reconnect ? null : agentRefusal(props.cwd, props.agentId, props.profile);
+      const refused = reconnecting ? null : agentRefusal(props.cwd, props.agentId, props.profile);
       if (refused) {
         const message = `${refused}.`;
         edit((s) =>
@@ -1189,26 +1202,26 @@ export default function ChatView(props: {
       const uploads = chatTier(findAdapter(props.agentId).chat?.transport).attachmentUploads.length > 0;
       const extraDirs = uploads ? attachmentsDir().then((dir) => (dir ? [dir] : [])) : Promise.resolve([]);
       void extraDirs
-        .then((extraDirs) =>
-          invoke<SpawnResult>("chat_spawn", {
+        .then((extraDirs) => {
+          const chrome = settings.chatDefaults.chrome;
+          return invoke<SpawnResult>("chat_spawn", {
             sessionId: props.sessionId,
             tabId: props.tabId,
             agentId: props.agentId,
             cwd: props.cwd,
-            resume: opts.reconnect ? true : props.resume,
+            resume: resumeFor(how),
             // A reconnect keeps the tab's account for the same reason it keeps
             // its session: it is re-attaching to the conversation that is
             // already there, not choosing where to start a new one.
             profile: props.profile,
             // A reconnect is not a fork: the fork already happened, and asking
             // for one again would branch the session a second time.
-            forkFrom: opts.reconnect ? null : (props.forkFrom ?? null),
+            forkFrom: reconnecting ? null : (props.forkFrom ?? null),
             // The draft's pick, as argv. A reconnect re-attaches to a session
             // that already has these in force, so re-asserting them would be
             // Tori overriding whatever the conversation switched to since.
-            model: opts.reconnect ? null : opening.model,
-            mode: opts.reconnect ? null : opening.mode,
-            effort: opts.reconnect ? null : opening.effort,
+            ...launchPick(how),
+            restart: how === "restart",
             extraDirs,
             // Carried at spawn as well as reported by the effect below, because
             // a session restored into a background tab would otherwise stream
@@ -1219,8 +1232,11 @@ export default function ChatView(props: {
             spawner: props.spawner ?? null,
             sideOf: props.sideOf ?? null,
             onEvent: channel,
-          }),
-        )
+          }).then((res) => {
+            if (res.spawned) setChromeAsked(res.spawned === "rewired" ? "unknown" : chrome ? "on" : "off");
+            return res;
+          });
+        })
         .then((res) => {
           setOwnership(res.ownership);
           // The spawner mark lands with the spawn, before any item names this session.
@@ -1259,10 +1275,14 @@ export default function ChatView(props: {
       // that is already under way. A failed spawn drops it straight back to
       // disconnected through the catch above.
       edit((s) => beginReconnect(s));
-      untrack(() => connect({ reconnect: true }));
+      untrack(() => connect("reconnect"));
+    };
+    restartChild = () => {
+      edit((s) => beginReconnect(s));
+      untrack(() => connect("restart"));
     };
 
-    connectFirst = () => untrack(() => connect({ reconnect: false }));
+    connectFirst = () => untrack(() => connect("start"));
     setWired(true);
     return () => {
       gone = true;
@@ -2329,6 +2349,127 @@ export default function ChatView(props: {
   const liveModes = () => pickableModes(state.modes, chatConfig());
   const offered = () => capabilitiesFor(shownModel(), chatConfig(), liveModes());
 
+  const [statusRequest, setStatusRequest] = createSignal(0);
+  const currentModel = () => {
+    const value = shownModel()?.value ?? null;
+    return value === "default" ? null : value;
+  };
+  // A turnless child writes no transcript, so a chat with no turns restarts
+  // fresh on the same id rather than resuming nothing.
+  const resumeFor = (how: Launch) =>
+    how === "start" ? props.resume : how === "reconnect" || props.resume || state.items.length > 0;
+  const launchPick = (how: Launch) =>
+    how === "restart"
+      ? { model: currentModel(), mode: shownModeValue(), effort: shownEffort(state) }
+      : how === "reconnect"
+        ? { model: null, mode: null, effort: null }
+        : { model: opening.model, mode: opening.mode, effort: opening.effort };
+  // Held until the turn ends: killing the child mid-turn would cut the reply off.
+  const [restartHeld, setRestartHeld] = createSignal(false);
+  const restart = () => {
+    if (running()) {
+      setRestartHeld(true);
+      toast("This chat restarts when the current turn ends.");
+    } else restartChild?.();
+  };
+  createEffect(
+    () => restartHeld() && !running(),
+    (due) => {
+      if (!due) return;
+      setRestartHeld(false);
+      restartChild?.();
+    },
+  );
+  const toast = (message: string, kind: ToastEvent["kind"] = "info") => emitWith<ToastEvent>(TOAST, { message, kind });
+  const hasTurns = () => state.started && state.items.length > 0;
+  const live = () => !refused() && !state.ended;
+  // A claude.ai plan is what the CLI's own `/chrome` requires; the org policy it
+  // also checks is not readable from here, so a refusal shows as no server.
+  const chromeOffered = () =>
+    !props.sideOf &&
+    live() &&
+    pickRidesArgv(chatConfig()?.transport) &&
+    (chatConfig()?.chrome_args?.length ?? 0) > 0 &&
+    !!state.account?.subscriptionType;
+  const mcpLive = () => live() && state.ready && chatConfig()?.transport === "claude_stream_json";
+  const [detailsAsked, setDetailsAsked] = createSignal(false);
+  const chromeServer = () => state.mcpServers.find((s) => s.name === CHROME_SERVER);
+  const setChrome = (on: boolean) =>
+    saveSettings({ ...settings, chatDefaults: { ...settings.chatDefaults, chrome: on } }).then(restart, (e) =>
+      toast(String(e), "error"),
+    );
+  const toriActions = (): ToriAction[] => {
+    const out: ToriAction[] = [];
+    const offerTori = (name: string, run: (args: string) => void) => out.push({ name, run });
+    if (props.onSideChat && hasTurns()) {
+      offerTori("btw", (question) => {
+        const side = props.onSideChat!();
+        if (question) {
+          setDraft(side.tabId, question);
+          markAutoSend(side.tabId, question);
+        }
+      });
+    }
+    if (props.onForkFrom && hasTurns()) offerTori("fork", () => props.onForkFrom!());
+    if (!props.sideOf && !props.cockpit) offerTori("resume", () => emit(SESSION_HISTORY));
+    if (live() && state.started && pickRidesArgv(chatConfig()?.transport)) offerTori("restart", restart);
+    if (chromeOffered()) offerTori("chrome", () => setStatusRequest((n) => n + 1));
+    if (chatConfig()?.transport === "claude_stream_json") {
+      offerTori("permissions", openPermissions);
+      offerTori("plugin", openPlugins);
+      offerTori("hooks", openHooks);
+      if (!props.cockpit)
+        offerTori("memory", () => {
+          setStatusRequest((n) => n + 1);
+          setDetailsAsked(true);
+        });
+    }
+    if (mcpLive() && !props.cockpit)
+      offerTori("mcp", () => {
+        setStatusRequest((n) => n + 1);
+        setDetailsAsked(true);
+      });
+    if (props.started && !props.cockpit) {
+      offerTori("diff", () => setShowDiff(true));
+      offerTori("status", () => setStatusRequest((n) => n + 1));
+    }
+    if (!props.sideOf && live() && offered().modes.some((m) => m.id === "plan"))
+      offerTori("plan", () => onSelectMode("plan"));
+    if (!props.sideOf && live() && state.started && (chatConfig()?.add_dir_args?.length ?? 0) > 0) {
+      offerTori("add-dir", (path) => {
+        invoke<string | null>("chat_grant_dir", { sessionId: props.sessionId, cwd: props.cwd, path: path || null })
+          .then((dir) => dir && toast(`This chat can now use ${dir}.`))
+          .catch((e) => toast(String(e), "error"));
+      });
+    }
+    offerTori("copy", (arg) => {
+      const n = arg ? Number(arg) : 1;
+      if (!Number.isInteger(n) || n < 1) return toast(`/copy takes a positive number, not "${arg}".`, "error");
+      const reply = nthReply(state.items, n);
+      if (reply === null) return toast(n === 1 ? "There is no reply to copy yet." : `There is no reply ${n} back.`);
+      void copyText(reply).then((ok) =>
+        toast(ok ? "Copied." : "Could not reach the clipboard.", ok ? "info" : "error"),
+      );
+    });
+    if (hasTurns()) {
+      offerTori("export", () => {
+        const name = `${props.title.replace(/[^\w .-]+/g, "").trim() || "chat"}.md`;
+        invoke<string | null>("chat_export_markdown", {
+          markdown: transcriptMarkdown(state.items, props.title),
+          suggestedName: name,
+        })
+          .then((path) => path && toast(`Saved to ${path}.`))
+          .catch((e) => toast(String(e), "error"));
+      });
+    }
+    return out;
+  };
+  const toriCommands = createMemo(() => toriSlashMenu(toriActions()));
+  const runTori = (name: string, args: string) =>
+    toriActions()
+      .find((a) => a.name === name)
+      ?.run(args);
+
   // The agent and the account are ignored on purpose: a locked session is
   // handed one provider, so the only pair the palette can name is this one.
   function onSelectModel(_agentId: string, _profile: string | null, model: PickableModel) {
@@ -2749,6 +2890,7 @@ export default function ChatView(props: {
           contextWindow={stripWindow()}
           agentId={props.agentId}
           onReconnect={() => reconnect?.()}
+          menuRequest={statusRequest()}
           menu={
             <SessionMenu
               showDiff={showDiff()}
@@ -2776,6 +2918,15 @@ export default function ChatView(props: {
               }
               footer={
                 <>
+                  <Show when={chromeOffered()}>
+                    <ChromeSwitch
+                      server={chromeServer()}
+                      serversReported={state.started}
+                      asked={chromeAsked()}
+                      restarting={restartHeld() || connectionHealth(state) === "connecting"}
+                      onChange={setChrome}
+                    />
+                  </Show>
                   <UsageReadout summary={usageSummary({ ...state, promptsInTranscript: promptCount() })} />
                   <SessionInfo
                     mcpServers={state.mcpServers}
@@ -2788,6 +2939,10 @@ export default function ChatView(props: {
                     agentId={props.agentId}
                     profile={resolvedProfile()}
                     profileLabel={profileLabel(props.agentId, resolvedProfile())}
+                    liveSessionId={mcpLive() ? props.sessionId : undefined}
+                    autoMemory={chatConfig()?.transport === "claude_stream_json" ? state.autoMemory : undefined}
+                    openNow={detailsAsked()}
+                    onOpenedNow={() => setDetailsAsked(false)}
                   />
                 </>
               }
@@ -2942,6 +3097,8 @@ export default function ChatView(props: {
           // than a list that may name a command since removed - which the agent
           // refuses with a sentence. Replaced, never merged: once the session has
           // spoken, it is the only authority on what it takes.
+          toriCommands={toriCommands()}
+          onToriCommand={runTori}
           commands={
             state.slashCommands.length
               ? state.slashCommands

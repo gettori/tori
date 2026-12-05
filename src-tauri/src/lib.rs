@@ -21,6 +21,9 @@ mod chat;
 mod chat_requests;
 mod chats;
 mod checkpoint;
+mod claude_memory;
+mod claude_permissions;
+mod claude_plugins;
 mod cli;
 mod config;
 mod conflict;
@@ -85,6 +88,7 @@ mod settings;
 mod setup;
 mod shared;
 mod shell_path;
+mod side_chats;
 mod sidebar_order;
 mod sound;
 mod space_move;
@@ -413,6 +417,10 @@ pub fn run() {
             chat::commands::chat_answer_question,
             chat::commands::chat_waiting,
             chat::commands::chat_set_mode,
+            chat::commands::chat_mcp,
+            chat::commands::chat_grant_dir,
+            chat::commands::chat_reload_plugins,
+            chat::commands::chat_export_markdown,
             chat::side::chat_side_agents,
             chat::commands::chat_set_model,
             chat::commands::chat_set_config_option,
@@ -789,6 +797,13 @@ pub fn run() {
             agent_config::agent_config_new,
             agent_config::agent_config_delete,
             agent_plugins::agent_plugins,
+            claude_permissions::claude_permissions,
+            claude_permissions::claude_permissions_edit,
+            claude_permissions::claude_hooks,
+            claude_memory::claude_memory_files,
+            claude_plugins::claude_plugin_run,
+            claude_plugins::claude_plugin_options,
+            claude_plugins::claude_plugin_configure,
             launch::reveal_in_finder,
             launch::open_in_default_app,
             worktree::create_worktree,

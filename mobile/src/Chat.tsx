@@ -27,6 +27,8 @@ import {
   type ChatState,
 } from "../../src/panels/Chat/chatStore";
 import { parseChatEvent, type ChatConfigOption, type ChatEffortLevel, type ChatEvent } from "../../src/utils/chatTypes";
+import { nthReply, toriInvocation, toriSlashMenu, unshadowed, type ToriAction } from "../../src/panels/Chat/toriSlash";
+import { SLASH } from "../../src/utils/slashCatalog";
 import AskSheet, { type Ask } from "./AskSheet";
 import ChangesSheet from "./Changes";
 import { createAttachments, labels } from "./attach";
@@ -372,16 +374,21 @@ export default function Chat(props: {
     (message) => setError(message),
   );
   const [ask, setAsk] = createSignal<Ask | null>(null);
-  const chatAgents = createMemo<Set<string> | undefined>(
+  const listedAgents = createMemo<{ id: string; side_chat?: boolean }[] | undefined>(
     () =>
       untrack(() =>
         props.client
-          .request<{ agents: { id: string }[] }>("agents.list", {})
-          .then((listed) => new Set(listed.agents.map((a) => a.id)))
+          .request<{ agents: { id: string; side_chat?: boolean }[] }>("agents.list", {})
+          .then((listed) => listed.agents)
           .catch(() => undefined),
       ),
     { loadingValue: undefined },
   );
+  const chatAgents = () => {
+    const listed = listedAgents();
+    return listed && new Set(listed.map((a) => a.id));
+  };
+  const takesSideChat = () => listedAgents()?.some((a) => a.id === props.session().agent && a.side_chat) === true;
   // An ended chat resumes on the next message; an ended terminal session cannot.
   const resumable = () => props.session().live || chatAgents()?.has(props.session().agent ?? "") === true;
   const changed = () => props.onChanged?.();
@@ -441,6 +448,80 @@ export default function Chat(props: {
       })
       .catch(failed);
   };
+  const started = () => view.chat.items.length > 0;
+  const sides = createDeferred<SessionRow[]>(
+    (was) => {
+      if (!props.client.generation()) return was ?? [];
+      const cwd = props.session().cwd;
+      if (!cwd) return [];
+      return untrack(() =>
+        props.client
+          .request<SessionRow[]>("sessions.list", { cwd, limit: 50 })
+          .then((rows) => rows.filter((r) => r.side_of === id).sort((a, b) => a.last_active - b.last_active))
+          .catch((e) => {
+            failed(e);
+            return was ?? [];
+          }),
+      );
+    },
+    { loadingValue: [] },
+  );
+  onCleanup(
+    untrack(() =>
+      props.client.subscribe("sessions", (data) => {
+        const kind = (data as { kind?: string } | null)?.kind;
+        if (kind === "session.started" || kind === "session.ended") void refresh(sides);
+      }),
+    ),
+  );
+  const statusLines = () =>
+    [
+      props.session().agent,
+      view.chat.model,
+      view.chat.account?.subscriptionType,
+      view.chat.mcpServers.length ? `${view.chat.mcpServers.length} MCP servers` : null,
+      gauge(),
+    ]
+      .filter(Boolean)
+      .join(", ");
+  const remote = new Set(Object.values(SLASH).flatMap((s) => (s.remote ? [s.name] : [])));
+  const toriActions = (): ToriAction[] => {
+    const out: ToriAction[] = [];
+    const offerTori = (name: string, run: (args: string) => void) => out.push({ name, run });
+    if (props.onOpen && started() && !props.session().side_of) {
+      if (takesSideChat())
+        offerTori("btw", (question) => {
+          setDraft("");
+          void spawnAs({ side: id, prompt: question || undefined }, id).catch(failed);
+        });
+      offerTori("fork", () => {
+        setDraft("");
+        fork();
+      });
+    }
+    offerTori("status", () => {
+      setDraft("");
+      setAsk({ title: "Session", message: statusLines(), confirm: "Done", run: async () => {} });
+    });
+    offerTori("copy", (arg) => {
+      const n = arg ? Number(arg) : 1;
+      if (!Number.isInteger(n) || n < 1) return setError(`/copy takes a positive number, not "${arg}".`);
+      const reply = nthReply(view.chat.items, n);
+      if (reply === null) return setError(n === 1 ? "There is no reply to copy yet." : `There is no reply ${n} back.`);
+      setDraft("");
+      void copy(reply);
+    });
+    return out.filter((a) => remote.has(a.name));
+  };
+  const toriMenu = () => toriSlashMenu(toriActions());
+  const runTori = () => {
+    const hit = toriInvocation(draft(), toriMenu());
+    if (!hit) return false;
+    toriActions()
+      .find((a) => a.name === hit.name)
+      ?.run(hit.args);
+    return true;
+  };
   const askRevertHunk = (ref: HunkRef) =>
     new Promise<boolean>((resolve) => {
       let reverted = false;
@@ -469,9 +550,15 @@ export default function Chat(props: {
     const typed = draft();
     if (!typed.startsWith("/") || /\s/.test(typed)) return [];
     const word = typed.slice(1).toLowerCase();
-    return view.chat.slashCommands
-      .filter((c) => [c.name, ...c.aliases].some((n) => n.toLowerCase().startsWith(word)))
-      .slice(0, 8);
+    const matches = (c: { name: string; aliases: string[] }) =>
+      [c.name, ...c.aliases].some((n) => n.toLowerCase().startsWith(word));
+    const tori = toriMenu();
+    return [
+      ...tori.filter(matches).map((c) => ({ ...c, tori: true })),
+      ...unshadowed(view.chat.slashCommands, tori)
+        .filter(matches)
+        .map((c) => ({ ...c, tori: false })),
+    ].slice(0, 8);
   };
   const gauge = () => {
     const used = view.chat.contextTokens;
@@ -655,6 +742,7 @@ export default function Chat(props: {
           <span class={shell.stateLine}>
             <PhaseMark phase={phase()} />
             {PHASE_LABEL[phase()]}
+            <Show when={props.session().side_of}> {DOT} Side chat</Show>
             <Show when={place()}>
               {" "}
               {DOT} {place()}
@@ -677,6 +765,17 @@ export default function Chat(props: {
       </header>
       <Show when={view.error}>
         <p class={shell.banner}>{view.error}</p>
+      </Show>
+      <Show when={sides().length}>
+        <div class={shell.sides}>
+          <For each={sides()}>
+            {(side, i) => (
+              <button type="button" class={shell.chip} onClick={() => props.onOpen?.(side)}>
+                {side.name || `Side ${i() + 1}`}
+              </button>
+            )}
+          </For>
+        </div>
       </Show>
       <div class={styles.transcript}>
         <MessageList
@@ -709,7 +808,7 @@ export default function Chat(props: {
           class={shell.composer}
           onSubmit={(e) => {
             e.preventDefault();
-            if (sendable()) void send("session.steer");
+            if (sendable() && !runTori()) void send("session.steer");
           }}
         >
           <Show when={attached.files().length}>
@@ -733,6 +832,9 @@ export default function Chat(props: {
                 {(command) => (
                   <button type="button" onClick={() => setDraft(`/${command.name} `)}>
                     <span>/{command.name}</span>
+                    <Show when={command.tori}>
+                      <span class={shell.slashBadge}>Tori</span>
+                    </Show>
                     <span class={shell.slashHint}>{command.argumentHint ?? command.description}</span>
                   </button>
                 )}

@@ -1,4 +1,4 @@
-import { Errored, For, Show, createDeferred, createMemo, createSignal, refresh, untrack } from "solid-js";
+import { Errored, For, Show, createDeferred, createEffect, createMemo, createSignal, refresh, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { invoke } from "@tauri-apps/api/core";
 import type { ChatAccount, McpServer } from "../../utils/chatTypes";
@@ -7,7 +7,11 @@ import { ChevronRight, Plus } from "../../components/Icon/icons";
 import Button from "../../components/Button/Button";
 import Icon from "../../components/Icon/Icon";
 import Tooltip from "../../components/Tooltip/Tooltip";
+import { canSignOut, chatMcp, parseMcpStatus, type LiveMcpServer, type McpAction } from "./mcpLive";
+import { OPEN_IN_EDITOR, emitWith, type OpenInEditor } from "../../utils/events";
 import styles from "./Chat.module.css";
+
+type MemoryFile = { label: string; path: string };
 
 /** One server as Claude's own config files declare it, across the three scopes
  *  (`chat_mcp_list`). Distinct from `McpServer`, which is what `system/init`
@@ -27,6 +31,10 @@ function isBroken(status: string): boolean {
 }
 
 const NEEDS_AUTH = "needs-auth";
+const DISABLED = "disabled";
+// claude.ai connectors report this while they are still connecting.
+const PENDING = "pending";
+const settling = (status: string) => status === NEEDS_AUTH || status === DISABLED || status === PENDING;
 
 const OWN_SKILLS = "Project & user";
 
@@ -113,8 +121,59 @@ export default function SessionInfo(props: {
    *  it would say nothing (a single-account install). Resolved by the caller so
    *  this component stays a renderer and its tests need no health sweep. */
   profileLabel?: string | null;
+  liveSessionId?: string;
+  autoMemory?: string | null;
+  openNow?: boolean;
+  onOpenedNow?: () => void;
 }) {
   const [open, setOpen] = createSignal(false);
+  createEffect(
+    () => !!props.openNow,
+    (now) => {
+      if (!now) return;
+      setOpen(true);
+      props.onOpenedNow?.();
+    },
+  );
+  const [live, setLive] = createSignal<LiveMcpServer[] | null>(null);
+  const [busy, setBusy] = createSignal<string | null>(null);
+  const [notice, setNotice] = createSignal<string | null>(null);
+  const servers = (): readonly LiveMcpServer[] => live() ?? props.mcpServers.map((s) => ({ ...s, transport: null }));
+  async function loadLive() {
+    const id = props.liveSessionId;
+    if (!id) return setLive(null);
+    try {
+      setLive(parseMcpStatus(await chatMcp(id, { kind: "status" })));
+    } catch (err) {
+      setLive(null);
+      setError(String(err));
+    }
+  }
+  createEffect(
+    () => open() && props.liveSessionId,
+    (id) => {
+      if (id) void loadLive();
+      else setLive(null);
+    },
+  );
+  async function act(server: string, action: McpAction) {
+    const id = props.liveSessionId;
+    if (!id) return;
+    setError(null);
+    setNotice(null);
+    setBusy(server);
+    try {
+      const res = await chatMcp<{ authUrl?: string } | null>(id, action);
+      if (action.kind === "authenticate" && res?.authUrl) {
+        await invoke("plugin:opener|open_url", { url: res.authUrl });
+        setNotice(`Finish signing in to ${server} in your browser, then refresh.`);
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+    await loadLive();
+    setBusy(null);
+  }
   const [adding, setAdding] = createSignal(false);
   const [name, setName] = createSignal("");
   const [command, setCommand] = createSignal("");
@@ -177,9 +236,24 @@ export default function SessionInfo(props: {
     }
     await refresh(configured).catch(() => {});
   }
-  const needAuth = createMemo(() => props.mcpServers.filter((s) => s.status === NEEDS_AUTH));
-  const down = createMemo(() => props.mcpServers.filter((s) => isBroken(s.status) && s.status !== NEEDS_AUTH));
-  const connected = () => props.mcpServers.filter((s) => !isBroken(s.status)).length;
+  const needAuth = createMemo(() => servers().filter((s) => s.status === NEEDS_AUTH));
+  const down = createMemo(() => servers().filter((s) => isBroken(s.status) && !settling(s.status)));
+  const connected = () => servers().filter((s) => !isBroken(s.status)).length;
+  const memory = createDeferred<{ files: MemoryFile[]; error: string | null }>(
+    () =>
+      open() && props.autoMemory !== undefined
+        ? invoke<MemoryFile[]>("claude_memory_files", {
+            profile: props.profile ?? null,
+            cwd: props.cwd ?? null,
+            auto: props.autoMemory,
+          }).then(
+            (files) => ({ files, error: null }),
+            (e) => ({ files: [], error: String(e) }),
+          )
+        : { files: [], error: null },
+    { loadingValue: { files: [], error: null } },
+  );
+  const memoryFiles = () => memory().files;
   const groups = createMemo(() => skillGroups(props.skills));
   // A session with a cwd is never "empty": even with nothing loaded, the panel
   // is the only route to adding an MCP server, and a project with none is
@@ -208,20 +282,25 @@ export default function SessionInfo(props: {
   // still draw it with the live servers alone and the reason beside them.
   const mcpSection = (config: () => McpEntry[] | null, failure?: JSX.Element) => {
     // Declared in a config file but never loaded: pending approval, disabled, or new since the session started.
-    const unloaded = createMemo(() => (config() ?? []).filter((e) => !props.mcpServers.some((s) => s.name === e.name)));
+    const unloaded = createMemo(() => (config() ?? []).filter((e) => !servers().some((s) => s.name === e.name)));
     return (
       <section class={styles.detailsSection}>
         <div class={styles.detailsHeading}>
           <span>MCP servers</span>
-          <Show when={props.mcpServers.length + unloaded().length}>
+          <Show when={servers().length + unloaded().length}>
             {(total) => (
               <span class={styles.detailsCount}>
                 {connected()} of {total()} connected
               </span>
             )}
           </Show>
+          <Show when={props.liveSessionId}>
+            <Button size="xs" variant="ghost" disabled={busy() !== null} onClick={() => void loadLive()}>
+              Refresh
+            </Button>
+          </Show>
         </div>
-        <For each={props.mcpServers}>
+        <For each={servers()}>
           {(s) => (
             <div class={styles.detailsServer}>
               <div class={styles.detailsRow}>
@@ -231,7 +310,7 @@ export default function SessionInfo(props: {
                     {
                       [styles.detailsDotOk]: !isBroken(s.status),
                       [styles.detailsDotWarn]: s.status === NEEDS_AUTH,
-                      [styles.detailsDotBad]: isBroken(s.status) && s.status !== NEEDS_AUTH,
+                      [styles.detailsDotBad]: isBroken(s.status) && !settling(s.status),
                     },
                   ]}
                   aria-hidden="true"
@@ -246,7 +325,14 @@ export default function SessionInfo(props: {
                   fallback={
                     <Show
                       when={s.status === NEEDS_AUTH}
-                      fallback={<span class={styles.sessionInfoBad}>{s.status}</span>}
+                      fallback={
+                        <Show
+                          when={s.status === DISABLED || s.status === PENDING}
+                          fallback={<span class={styles.sessionInfoBad}>{s.status}</span>}
+                        >
+                          <span class={styles.detailsMuted}>{s.status === DISABLED ? "Off" : "Connecting"}</span>
+                        </Show>
+                      }
                     >
                       <span class={styles.detailsPill}>Needs sign-in</span>
                     </Show>
@@ -256,9 +342,53 @@ export default function SessionInfo(props: {
                 </Show>
               </div>
               <Show when={s.error}>{(e) => <div class={styles.detailsError}>{e()}</div>}</Show>
+              <Show when={live() && props.liveSessionId}>
+                <div class={styles.detailsActions}>
+                  <Show when={s.status === NEEDS_AUTH}>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={busy() !== null}
+                      onClick={() => void act(s.name, { kind: "authenticate", server: s.name })}
+                    >
+                      Sign in
+                    </Button>
+                  </Show>
+                  <Show when={isBroken(s.status) && !settling(s.status)}>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={busy() !== null}
+                      onClick={() => void act(s.name, { kind: "reconnect", server: s.name })}
+                    >
+                      Reconnect
+                    </Button>
+                  </Show>
+                  <Show when={canSignOut(s) && s.status === "connected"}>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={busy() !== null}
+                      onClick={() => void act(s.name, { kind: "clearAuth", server: s.name })}
+                    >
+                      Sign out
+                    </Button>
+                  </Show>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={busy() !== null}
+                    tooltip="Stays this way in this project, for every Claude session, until turned back."
+                    onClick={() => void act(s.name, { kind: "toggle", server: s.name, enabled: s.status === DISABLED })}
+                  >
+                    {s.status === DISABLED ? "Turn on" : "Turn off"}
+                  </Button>
+                </div>
+              </Show>
             </div>
           )}
         </For>
+        <Show when={notice()}>{(msg) => <div class={styles.detailsMuted}>{msg()}</div>}</Show>
         <For each={unloaded()}>
           {(e) => (
             <div class={styles.detailsRow}>
@@ -385,6 +515,33 @@ export default function SessionInfo(props: {
               >
                 {mcpSection(configured)}
               </Errored>
+            </Show>
+
+            <Show when={memory().error}>
+              {(e) => <div class={styles.detailsError}>The memory files could not be listed: {e()}</div>}
+            </Show>
+            <Show when={memoryFiles().length}>
+              <section class={styles.detailsSection}>
+                <div class={styles.detailsHeading}>
+                  <span>Memory</span>
+                  <span class={styles.detailsCount}>{memoryFiles().length}</span>
+                </div>
+                <For each={memoryFiles()}>
+                  {(f) => (
+                    <div class={styles.detailsRow}>
+                      <span class={styles.detailsName}>{f.label}</span>
+                      <span class={styles.detailsMuted}>{f.path.split("/").slice(-2).join("/")}</span>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => emitWith<OpenInEditor>(OPEN_IN_EDITOR, { path: f.path })}
+                      >
+                        Open
+                      </Button>
+                    </div>
+                  )}
+                </For>
+              </section>
             </Show>
 
             <Show when={props.skills.length}>

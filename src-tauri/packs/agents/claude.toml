@@ -288,6 +288,21 @@ model_args = ["--model", "{model}"]
 effort_args = ["--effort", "{effort}"]
 mode_args = ["--permission-mode", "{mode}"]
 add_dir_args = ["--add-dir", "{dir}"]
+# Measured on 2.1.319 with a claude.ai login, 2026-12-04:
+#
+#   * One session: `-p` stream-json with `--chrome` starts the
+#     `claude-in-chrome` MCP server (status `connected`, source `dynamic`) and
+#     lists its `mcp__claude-in-chrome__*` tools at init. A tool call reaches the
+#     server; with no extension running it returns "Browser extension is not
+#     connected" as an ordinary tool result, and the turn goes on.
+#   * Two sessions at once: both start, both get the server, neither errors.
+#   * No native messaging host: with the Chrome manifest and
+#     `~/.claude/chrome/chrome-native-host` removed, a headless `--chrome` run
+#     wrote both back, byte for byte. Interactive `/chrome` is not needed first.
+#
+# Not measured: a call against a live extension, since the probe machine had
+# none installed.
+chrome_args = ["--chrome"]
 # Measured on 2.1.285: `-p` shows no workspace trust dialog, so a folder's own
 # `.claude/settings.json` hooks run on the first message. `user` leaves them out
 # and keeps the user's settings and Tori's `--settings` file.
