@@ -1724,8 +1724,14 @@ export default function ChatView(props: {
   // instant the state it reads changes: taking the message and marking the turn
   // in flight separately would let it observe the gap and flush the whole
   // backlog at once.
+  const [queueEdit, setQueueEdit] = createSignal<{ id: string; stash: ComposerStash; original: string } | null>(null);
+  // The entry open in the composer is not final yet, and the ones behind it
+  // keep their order, so the whole queue waits for the edit to end.
   createEffect(
-    () => pendingFlush(state),
+    () => {
+      const next = pendingFlush(state);
+      return next && next.id !== queueEdit()?.id ? next : null;
+    },
     (next) => {
       if (!next) return;
       const taken: QueuedInput[] = [];
@@ -1880,7 +1886,6 @@ export default function ChatView(props: {
     void sendBlocks(blocks, command);
   }
 
-  const [queueEdit, setQueueEdit] = createSignal<{ id: string; stash: ComposerStash; original: string } | null>(null);
   const composerSnapshot = () =>
     JSON.stringify([draftFor(composerKey()), pendingFor(composerKey()).map((p) => p.block)]);
 
