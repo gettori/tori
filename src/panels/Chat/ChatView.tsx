@@ -1796,12 +1796,21 @@ export default function ChatView(props: {
     });
     const taken = began[0];
     if (!taken) return;
-    const sent = await deliverSteer(queuedText(taken), () => taken.blocks);
+    const sent = await deliverSteer(
+      queuedText(taken),
+      () => taken.blocks,
+      () => queueEdit()?.id === taken.id,
+    );
     edit((s) => endSteer(s, taken.id, sent));
   }
 
-  async function deliverSteer(text: string, compose: () => ContentBlock[]): Promise<boolean> {
+  async function deliverSteer(
+    text: string,
+    compose: () => ContentBlock[],
+    cancelled: () => boolean = () => false,
+  ): Promise<boolean> {
     const result = await sendWithProbeGate(text, {
+      cancelled,
       probe: async () => steerProbe(state),
       write: async () => {
         const blocks = compose();
@@ -1892,7 +1901,7 @@ export default function ChatView(props: {
   function startQueueEdit(id: string) {
     if (linkedScratchFor(composerKey())) return;
     const entry = state.queue.find((q) => q.id === id);
-    if (!entry || entry.steering || queueEdit()?.id === id) return;
+    if (!entry || queueEdit()?.id === id) return;
     cancelQueueEdit();
     const stash = stashComposer(composerKey());
     setDraft(composerKey(), queuedText(entry));

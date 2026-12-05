@@ -199,10 +199,19 @@ export const QUEUE_TIMEOUT_MS = 15_000;
 // queued, satisfying the flush-time re-check), refuses immediately on a
 // blocked target (including one that blocks mid-wait), and gives up once the
 // deadline passes without ever reaching "ready".
-export async function sendWithProbeGate(text: string, deps: SendDeps): Promise<SendResult> {
+export function sendWithProbeGate(
+  text: string,
+  deps: SendDeps & { cancelled: () => boolean },
+): Promise<SendResult | { kind: "cancelled" }>;
+export function sendWithProbeGate(text: string, deps: SendDeps): Promise<SendResult>;
+export async function sendWithProbeGate(
+  text: string,
+  deps: SendDeps & { cancelled?: () => boolean },
+): Promise<SendResult | { kind: "cancelled" }> {
   const deadline = deps.now() + QUEUE_TIMEOUT_MS;
   for (;;) {
     const state = await deps.probe();
+    if (deps.cancelled?.()) return { kind: "cancelled" };
     if (state === "blocked") return { kind: "blocked" };
     if (state === "ready") {
       await deps.write(text);

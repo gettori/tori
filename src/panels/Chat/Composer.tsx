@@ -1269,7 +1269,7 @@ export default function Composer(props: {
                       </For>
                       {text()}
                     </Tooltip>
-                    <Show when={props.onEditQueued && !q.steering && props.editing !== q.id}>
+                    <Show when={props.onEditQueued && props.editing !== q.id}>
                       <Tooltip
                         as="button"
                         type="button"
