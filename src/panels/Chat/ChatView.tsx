@@ -1799,7 +1799,7 @@ export default function ChatView(props: {
     const sent = await deliverSteer(
       queuedText(taken),
       () => taken.blocks,
-      () => queueEdit()?.id === taken.id,
+      () => untrack(() => queueEdit()?.id === taken.id),
     );
     edit((s) => endSteer(s, taken.id, sent));
   }

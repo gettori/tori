@@ -52,6 +52,8 @@ vi.mock("@tauri-apps/api/core", () => ({
         return Promise.resolve([]);
       case "list_sessions":
         return Promise.resolve(storedSessions);
+      case "agent_hook_launch_args":
+        return Promise.resolve([]);
       case "session_running":
         return Promise.resolve(false);
       case "chat_orphans":
@@ -225,11 +227,11 @@ describe("restore, per pane", () => {
       </div>
     ));
 
-    // The terminal pane restores on its own, with no banner in the way. One
-    // tab, not two: this fixture's `list_sessions` finds nothing, so the stored
-    // agent tab is skipped as a session that no longer exists. What the strip
-    // then costs is covered by the one-step tests further down.
-    await waitFor(() => expect(open()).toHaveLength(1));
+    // The terminal pane restores on its own, with no banner in the way. Both
+    // tabs: this fixture's `list_sessions` finds nothing, and a session missing
+    // from the listing still comes back, inert. What the strip then costs is
+    // covered by the one-step tests further down.
+    await waitFor(() => expect(open()).toHaveLength(2));
     expect(screen.queryByText(/from last time/)).toBeNull();
 
     // The file pane restored on its own: no banner, the stored file is open
