@@ -537,11 +537,9 @@ export default function Terminal(props: {
     // such agent" for every one of them and restore the lot onto claude.
     await ensureAdaptersLoaded();
     // One scan for the whole workspace: every stored session is checked against
-    // it, so a session deleted since last run is skipped rather than resumed
-    // into a dead id.
+    // it, for the names, profiles and transcript paths the stored tabs lack.
     const sessions = await listSessionsFor<RestoreSession>(ws);
     const byId = new Map(sessions.map((s) => [s.id, s]));
-    let missingSessions = 0;
     let missingProfiles = 0;
     let refusedAccounts = 0;
     let relocated = 0;
@@ -688,14 +686,12 @@ export default function Terminal(props: {
       // what separates a session-bearing agent tab from one, and a plain shell
       // falls through to the respawn below either way.
       if (surface === "agent" && d.kind === "agent" && d.sessionId) {
+        // Kept when the listing lacks it, on the chat branch's reasoning: the
+        // stored tab names enough to resume by id, and comes back inert.
         const s = byId.get(d.sessionId);
-        if (!s) {
-          missingSessions++;
-          continue;
-        }
-        const agentId = s.agent ?? "claude";
-        const agentProfile = asTabProfile(s.profile ?? d.profile);
-        if (!live.pty.has(d.id ?? "") && agentRefusal(s.cwd || d.cwd, agentId, agentProfile)) {
+        const agentId = s?.agent ?? agents().find((a) => a.program === d.program)?.id ?? "claude";
+        const agentProfile = asTabProfile(s?.profile ?? d.profile);
+        if (!live.pty.has(d.id ?? "") && agentRefusal(s?.cwd || d.cwd, agentId, agentProfile)) {
           refusedAccounts++;
           continue;
         }
@@ -705,20 +701,20 @@ export default function Terminal(props: {
         if (live.pty.has(id)) markHeld(id);
         await focusOrResume(
           {
-            sessionId: s.id,
+            sessionId: d.sessionId,
             agent: agentId,
             // The root the transcript was found under, not the stored id: a
             // session resumes into the home it is actually in.
-            profile: asTabProfile(s.profile ?? d.profile),
-            sessionFile: s.path,
-            sessionTitle: s.name || s.title,
-            sessionCwd: s.cwd,
+            profile: agentProfile,
+            sessionFile: s?.path,
+            sessionTitle: s ? s.name || s.title : d.title,
+            sessionCwd: s?.cwd || d.cwd,
             folderPath: ws,
           },
           id,
           false,
         );
-        const landed = open().find((t) => t.sessionId === s.id)?.id;
+        const landed = open().find((t) => t.sessionId === d.sessionId)?.id;
         producedId[i] = landed;
         // A tab already hosting this session is focused rather than opened, so
         // the id seeded above was never taken up; leaving its record behind
@@ -799,7 +795,6 @@ export default function Terminal(props: {
     if (targetId) focusTab(ws, targetId);
 
     const notices: string[] = [];
-    if (missingSessions) notices.push(`${missingSessions} session${missingSessions > 1 ? "s" : ""} no longer exist`);
     if (missingProfiles)
       notices.push(`${missingProfiles} tab${missingProfiles > 1 ? "s" : ""} ran on an account that is gone`);
     if (refusedAccounts)
