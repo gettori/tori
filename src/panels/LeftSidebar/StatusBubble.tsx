@@ -48,17 +48,16 @@ export default function StatusBubble(props: {
         ? "Waiting for approval"
         : "Waiting for an answer";
   const counts = () => [waiting(), pr(), executing(), idle(), running()];
+  // A tile has room for one glyph, so it shows the first state in this order.
+  // A pull request goes last there: ranked second, it hid every chat in the
+  // space behind one review request, which the project rows show anyway.
+  const tileOrder = [0, 2, 3, 4, 1];
   const shown = (at: number) =>
-    counts()[at] > 0 &&
-    !(
-      tile() &&
-      counts()
-        .slice(0, at)
-        .some((n) => n > 0)
-    );
+    counts()[at] > 0 && !(tile() && tileOrder.slice(0, tileOrder.indexOf(at)).some((i) => counts()[i] > 0));
+  const LABELS = ["waiting for you", "with a pull request to look at", "executing", "idle", "running"];
   const tileTitle = () =>
-    ["waiting for you", "with a pull request to look at", "executing", "idle", "running"]
-      .map((label, at) => (counts()[at] ? `${counts()[at]} ${label}` : ""))
+    tileOrder
+      .map((at) => (counts()[at] ? `${counts()[at]} ${LABELS[at]}` : ""))
       .filter(Boolean)
       .join(", ");
   return (
