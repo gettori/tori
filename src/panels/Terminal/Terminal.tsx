@@ -396,11 +396,24 @@ export default function Terminal(props: {
   function selectTab(t: OpenTerm) {
     if (isShellsKey(t.workspace)) return focusDockTab(t.id);
     focusTab(t.workspace, t.id);
-    if (isTopicKey(t.workspace)) return;
+    announce(t);
+  }
+
+  // The selection half of a user gesture, for every gesture that brings a tab
+  // to the front, not only a click: a selection left naming the tab that was
+  // in front before is what a space switch hands back and refocuses.
+  function announce(t: OpenTerm) {
+    if (isShellsKey(t.workspace) || isTopicKey(t.workspace)) return;
     emitWith<TerminalTabFocused>(TERMINAL_TAB_FOCUSED, {
       folderPath: t.workspace,
       sessionId: isSessionTab(t) ? t.sessionId : undefined,
     });
+  }
+
+  function announceActive(ws: string) {
+    const id = activeIdIn(ws);
+    const t = id ? open().find((o) => o.id === id) : undefined;
+    if (t) announce(t);
   }
 
   // How many restores are in flight. A count rather than a flag because a
@@ -1016,7 +1029,9 @@ export default function Terminal(props: {
     const ws = keyedGroup();
     if (!ws) return;
     const tab = tabsIn(ws)[index];
-    if (tab) focusIn(ws, tab.id);
+    if (!tab) return;
+    focusIn(ws, tab.id);
+    announce(tab);
   });
   onCleanup(offTabJump);
 
@@ -1027,7 +1042,9 @@ export default function Terminal(props: {
     const tabs = tabsIn(ws);
     if (!tabs.length) return;
     const idx = tabs.findIndex((t) => t.id === activeIdIn(ws));
-    focusIn(ws, tabs[(idx + 1) % tabs.length].id);
+    const next = tabs[(idx + 1) % tabs.length];
+    focusIn(ws, next.id);
+    announce(next);
   });
   onCleanup(offTabCycle);
 
@@ -2354,9 +2371,10 @@ export default function Terminal(props: {
     if (auto) {
       autoDrafts.delete(ws);
       bringToFront(ws, auto);
-      return;
+    } else {
+      openChatDraft(ws, root, sel.projectName, agent, draftProfile(ws, root, agent));
     }
-    openChatDraft(ws, root, sel.projectName, agent, draftProfile(ws, root, agent));
+    announceActive(ws);
   }
 
   /**
@@ -2520,6 +2538,8 @@ export default function Terminal(props: {
           id,
         );
         if (next) setActiveByWorkspace((all) => ({ ...all, [t.workspace]: next }));
+        const nextTab = next ? wsTabs.find((o) => o.id === next) : undefined;
+        if (nextTab && t.workspace === activeWorkspace()) announce(nextTab);
       }
     }
     setOpen((list) => list.filter((o) => o.id !== id));
