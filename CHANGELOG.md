@@ -10,6 +10,29 @@ matching section here fails the release rather than publishing an empty one.
 Versions follow the `YY.MDD.patch` calver form with a stage suffix while
 unstable (`## 26.824.0-alpha`); tags carry a `v` prefix (`v26.824.0-alpha`).
 
+## 26.1206.0-beta
+
+- A project with more than 20 branches now shows PR state for all of them. Before, the last ones in the list stayed in Working even after their PR was reviewed or merged.
+- Type `/` in a chat to see Tori's own commands, marked **Tori**: `/btw`, `/fork`, `/resume`, `/restart`, `/diff`, `/status`, `/plan`, `/add-dir`, `/copy` and `/export`. They run in Tori and never go to the agent, so they work mid-turn too. A Tori command with the same name as the agent's one replaces it in the list
+- `/restart` restarts a Claude chat's agent and keeps the conversation, the mode, the model and any folders it was given
+- New **Let chats use Chrome** setting in Settings > Chat, and a **Chrome** switch in the session menu, so Claude can use your own Chrome through Claude in Chrome. Needs a claude.ai login and the extension. `/chrome` opens it
+- Session details can now manage a running Claude chat's MCP servers: **Sign in**, **Reconnect**, **Sign out**, **Turn on** / **Turn off** and **Refresh**. `/mcp` opens it
+- Session details lists Claude's memory files (user, project, local and auto memory) with **Open**. `/memory` opens it
+- Claude's page in Settings has a **Permissions** group for allow, ask and deny rules across the user, project and local settings files: add, move and remove. Running chats follow a change from their next tool call. `/permissions` opens it
+- The **Plugins** group on Claude's page can install a plugin by name, turn one on or off and set its options. Open chats pick up the change without a restart. `/plugin` opens it
+- New read-only **Hooks** group on Claude's page, grouped by event. `/hooks` opens it
+- On the phone, `/btw`, `/fork`, `/status` and `/copy` work from the composer, and a chat shows its side chats under its title to open, read and answer
+- Chats and agent tabs come back after a restart even when Tori can't find their session at launch. Before, one bad launch dropped them from the tab bar for good
+- Switching to another space and back keeps the chat you were in. Before, it could jump to a different chat if you got there with Cmd+number, Ctrl+Tab, **New chat** or by closing a tab
+- Review tab in the Pull Requests panel: **Approve** and **Request changes** work on other people's PRs from a worktree again. It said it's your own pull request
+- A queued message waits while you edit it, instead of going out when the turn ends
+- A message that is steering the running turn can be edited now. Editing it calls the steer off
+- Selecting text in a dialog doesn't drag the window anymore
+- Project row in the sidebar keeps its **...** button while the review requests menu is open, so the icons don't shift under the pointer
+- A space icon shows what its chats are doing even when a pull request waits on you. The pull request icon shows only when nothing else is going on
+- Settings > Agents: when an agent shows **Not installed** because Tori could not read your login shell's PATH, the card says so
+- macOS 26.1206.0-beta ships; Android 26.1206.0-beta ships; browser extension unchanged at 26.1126.0; push relay unchanged at 26.1030.0-beta.
+
 ## 26.1126.1-beta
 
 - The usage card in the title bar has its padding back, and other popovers get theirs back too.
