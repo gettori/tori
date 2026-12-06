@@ -37,6 +37,9 @@ export type AgentHealth = {
   // login PATH. codex and pi chat through `npx`, so `status` alone can say
   // installed while no chat can spawn. The terminal path does not need it.
   chatProgramMissing: string | null;
+  // Why the login shell's PATH could not be read, set only on a binary not
+  // found while that read had failed.
+  pathProbeFailure: string | null;
   // For the **default** profile: what a session started without choosing an
   // account runs as. `profiles` below is the same answer per account.
   signIn: SignIn;

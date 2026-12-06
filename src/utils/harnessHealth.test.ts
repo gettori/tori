@@ -27,6 +27,7 @@ const row = (id: string, status: AgentHealth["status"], signIn: AgentHealth["sig
   program: id,
   status,
   chatProgramMissing: null,
+  pathProbeFailure: null,
   signIn,
   account: null,
   apiKeySource: null,

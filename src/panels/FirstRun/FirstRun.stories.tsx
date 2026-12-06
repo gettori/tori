@@ -96,6 +96,7 @@ const agent = (id: string, label: string, patch: Partial<AgentHealth>): AgentHea
   program: id,
   status: "notFound",
   chatProgramMissing: null,
+  pathProbeFailure: null,
   signIn: "unknown",
   account: null,
   apiKeySource: null,
