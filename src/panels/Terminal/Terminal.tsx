@@ -611,15 +611,14 @@ export default function Terminal(props: {
       }
       if (surface === "chat" && d.sessionId) {
         // Chat restores by resuming its own session id, not by respawning a
-        // shell. A session deleted since last run is skipped like any other.
-        if (!byId.has(d.sessionId)) {
-          missingSessions++;
-          continue;
-        }
-        const s = byId.get(d.sessionId)!;
+        // shell. Kept even when the listing lacks it: a short or failed listing
+        // is not a deleted session, and skipping here erases the tab at the next
+        // save. The tab comes back inert, so a session really gone costs nothing
+        // until it is opened.
+        const s = byId.get(d.sessionId);
         // A restore is a resume, so the account rule refuses it. A child the
         // backend still holds is a webview reload re-attaching, and is kept.
-        const chatProfile = asTabProfile(s.profile ?? d.profile);
+        const chatProfile = asTabProfile(s?.profile ?? d.profile);
         if (!live.chat.has(d.sessionId) && agentRefusal(d.cwd, d.program || "claude", chatProfile)) {
           refusedAccounts++;
           continue;
@@ -633,7 +632,7 @@ export default function Terminal(props: {
             // the session, so that is where the current name is. It also heals a
             // store written before the title was persisted through `tabTitle`,
             // which is every store that has a chat in it today.
-            title: (s.name || s.title || d.title).slice(0, 28),
+            title: (s?.name || s?.title || d.title).slice(0, 28),
             cwd: await cwdFor(d.cwd),
             workspace: ws,
             kind: "chat",
@@ -644,7 +643,7 @@ export default function Terminal(props: {
             // the transcript, which is the same authority `chat_spawn` resolves
             // against. Preferring the store would turn a profile renamed since
             // last launch into a refused resume.
-            profile: asTabProfile(s.profile ?? d.profile),
+            profile: chatProfile,
             sessionId: d.sessionId,
             resume: true,
             // Resumed, not re-forked: the fork happened last run and its

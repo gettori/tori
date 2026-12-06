@@ -797,17 +797,25 @@ describe("what a restore drops, and what it says about it", () => {
 
   const restoreNotice = () => said.find((m) => m.startsWith("Restored tabs:"));
 
-  it("brings back the rest when one stored session is gone, and counts it", async () => {
-    // `chatTab(2)` is the only one whose session the scan finds: the first is
-    // stored but was deleted since last run.
-    const gone = { ...chatTab(1), sessionId: "s-deleted" };
-    storeTabs([gone, chatTab(2)], { activeId: "chat:2" });
+  it("keeps a chat the session scan did not find, inert and under its stored title", async () => {
+    // The scan finds only `chatTab(2)`. Missing from one launch's listing is not
+    // deleted: dropping the tab here erased it from the store at the next save.
+    const unlisted = { ...chatTab(1), sessionId: "s-unlisted", title: "kept" };
+    storeTabs([unlisted, chatTab(2)], { activeId: "chat:2" });
 
     await restore();
 
-    await waitFor(() => expect(open().map((t) => t.id)).toEqual(["chat:2"]));
-    await waitFor(() => expect(restoreNotice()).toBeTruthy());
-    expect(restoreNotice()).toContain("1 session no longer exist");
+    await waitFor(() => expect(open().map((t) => t.id)).toEqual(["chat:1", "chat:2"]));
+    expect(open()[0]!.title).toBe("kept");
+    expect(tabState(open()[0]!)).toBe("inert");
+    await waitFor(() =>
+      expect(
+        (JSON.parse(localStorage.getItem("tori.terminalTabs")!)[REPO].tabs as { sessionId?: string }[]).map(
+          (t) => t.sessionId,
+        ),
+      ).toEqual(["s-unlisted", "s-2"]),
+    );
+    expect(restoreNotice() ?? "").not.toContain("no longer exist");
   });
 
   it("opens a tab whose folder is gone at home, and counts that too", async () => {
