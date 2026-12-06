@@ -111,6 +111,10 @@ pub struct AgentHealth {
     pub chat_program_missing: Option<String>,
     /// Absolute path the binary resolved to, when found.
     pub path: Option<String>,
+    /// Why the login shell's PATH could not be read, when the binary was not
+    /// found and that read had failed: an installed agent reported missing
+    /// because the shell timed out, not because it is absent.
+    pub path_probe_failure: Option<String>,
     /// Version parsed out of `--version`, when it was parseable.
     pub version: Option<String>,
     /// The version string the adapter declares it was captured against.
@@ -217,6 +221,10 @@ fn check(adapter: &AgentAdapter) -> AgentHealth {
     };
     let profiles = profile_health(adapter, resolved.as_deref(), &account);
     let chat_program_missing = chat_program_missing(adapter);
+    let path_probe_failure = match resolved {
+        None => crate::env::login_path_failure().map(|why| why.to_string()),
+        Some(_) => None,
+    };
 
     AgentHealth {
         id: adapter.id.clone(),
@@ -228,6 +236,7 @@ fn check(adapter: &AgentAdapter) -> AgentHealth {
         account: account.email,
         api_key_source: account.api_key_source,
         path: resolved.map(|p| p.to_string_lossy().into_owned()),
+        path_probe_failure,
         version,
         verified_against: adapter.verified_against.clone(),
         sessions_dir: sessions_dir.map(|d| d.to_string_lossy().into_owned()),
@@ -396,6 +405,7 @@ mod tests {
             program: id.into(),
             status,
             chat_program_missing: None,
+            path_probe_failure: None,
             sign_in: SignIn::Unknown,
             account: None,
             api_key_source: None,

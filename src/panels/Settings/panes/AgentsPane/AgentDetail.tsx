@@ -564,6 +564,13 @@ export default function AgentDetail(props: {
       <Show when={installed() && a().status === "versionUnknown" && !a().version}>
         <div class={styles.hint}>It does not report a version, so Tori cannot check it.</div>
       </Show>
+      <Show when={!installed() && a().pathProbeFailure}>
+        {(why) => (
+          <div class={styles.hint}>
+            Tori could not read your login shell's PATH ({why()}), so this may be installed after all.
+          </div>
+        )}
+      </Show>
       <Show when={a().chatProgramMissing}>
         {(program) => (
           <div class={styles.hint}>
