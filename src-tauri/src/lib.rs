@@ -128,6 +128,32 @@ use tauri::menu::Menu;
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{Emitter, Manager};
 
+// Built here rather than from tauri.conf.json (`create: false`) only to take
+// new-window requests: an artifact's sandboxed frame opens links through them,
+// and a window.open nobody handles does nothing at all.
+fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let opener = app.handle().clone();
+    tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+        .on_new_window(move |url, _| {
+            if matches!(url.scheme(), "http" | "https") {
+                use tauri_plugin_opener::OpenerExt;
+                if let Err(e) = opener.opener().open_url(url.as_str(), None::<&str>) {
+                    eprintln!("tori: could not open {url}: {e}");
+                }
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .build()?;
+    Ok(())
+}
+
 /// Builds the menu-bar tray icon. Split out of `.setup()` so its failure path
 /// can be handled the same non-fatal way as the askpass bridge, without a
 /// panic-on-missing-icon or a `?` that would abort the whole app.
@@ -233,6 +259,9 @@ pub fn run() {
     set_webkit_text_defaults();
 
     tauri::Builder::default()
+        .register_uri_scheme_protocol(artifacts::SCHEME, |_, request| {
+            artifacts::respond(artifacts::Store::shared(), request.uri().path())
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -246,6 +275,7 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            build_main_window(app)?;
             // The traffic lights are the system's own. They used to be hidden here
             // so the web layer could draw three smaller dots, which cost every
             // behaviour AppKit attaches to the real buttons: the Move & Resize /
@@ -707,6 +737,7 @@ pub fn run() {
             chats::chat_new,
             chats::chat_delete,
             chats::chat_artifacts,
+            artifacts::artifact_get,
             local_history::local_history_note,
             local_history::local_history_list,
             local_history::local_history_diff,

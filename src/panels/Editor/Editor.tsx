@@ -98,6 +98,8 @@ import DiffView from "./DiffView";
 import GraphView from "./GraphView";
 import DebugSourceView from "./DebugSourceView";
 import LspLogView from "./LspLogView";
+import ArtifactView from "./ArtifactView";
+import { artifactTabTitle, noteArtifactWritten, opensHere, type ArtifactWritten } from "./artifactStore";
 import ImageView, { isImagePath } from "./ImageView";
 import PdfToolbar from "./PdfToolbar";
 import { isPdfPath, releasePdfsExcept } from "./pdfDocument";
@@ -444,6 +446,7 @@ const SYNTHETIC_ICONS: Record<string, IconGlyph> = {
   pr: GitPullRequest,
   prall: FileStack,
   prs: GitPullRequestArrow,
+  artifact: FileStack,
 };
 
 const TAB_STATUS_TONE: Record<string, string> = { "!": "conflicted", U: "untracked", A: "added", D: "deleted" };
@@ -493,7 +496,7 @@ function prTabTitle(id: string): string | null {
   return title ? `#${number}: ${title}` : null;
 }
 
-const tabName = (t: FileTab) => searchTabTitle(t.path) ?? prTabTitle(t.path) ?? t.name;
+const tabName = (t: FileTab) => searchTabTitle(t.path) ?? prTabTitle(t.path) ?? artifactTabTitle(t.path) ?? t.name;
 
 /** Whether a tab is a pull request file with comments held for it. False for
  *  every other kind of tab, which is most of them. */
@@ -2654,6 +2657,7 @@ export default function Editor(props: {
   }
 
   let offTouched: UnlistenFn | undefined;
+  let offArtifact: UnlistenFn | undefined;
   let offOpen: (() => void) | undefined;
   let offPurge: (() => void) | undefined;
   let offPurgeWs: (() => void) | undefined;
@@ -2793,6 +2797,11 @@ export default function Editor(props: {
       offTouched = await listen("sessions://changed", () => {
         void refreshTouched();
         void refreshActors().then(refreshEditing);
+      });
+      offArtifact = await listen<ArtifactWritten>("artifact://written", ({ payload }) => {
+        noteArtifactWritten(payload);
+        const here = root();
+        if (here && opensHere(payload, here)) openFile(syntheticId("artifact", here, payload.id));
       });
       offOpen = onWith<OpenInEditor>(OPEN_IN_EDITOR, (d) => {
         if (!d?.path) return;
@@ -2960,6 +2969,7 @@ export default function Editor(props: {
   onCleanup(() => {
     clearTimeout(quietTimer);
     offTouched?.();
+    offArtifact?.();
     offOpen?.();
     offPurge?.();
     offPurgeWs?.();
@@ -3349,6 +3359,9 @@ export default function Editor(props: {
                 </Show>
                 <Show when={t().kind === "lsplog"}>
                   <LspLogView root={t().workspace} serverId={t().arg} />
+                </Show>
+                <Show when={t().kind === "artifact"}>
+                  <ArtifactView id={t().arg} />
                 </Show>
                 <Show when={t().kind === "conflict"}>
                   {/* Resolving rewrites the file, so it reports on the same

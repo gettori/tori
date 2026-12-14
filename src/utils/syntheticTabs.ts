@@ -287,5 +287,7 @@ export function syntheticTabName(id: string): string {
   // A Search Editor's arg is a sequence number; the strip shows its query
   // through `searchTabTitle` once it has one.
   if (t.kind === "search") return "Search";
+  // The title arrives with the write that opened the tab, through `artifactTabTitle`.
+  if (t.kind === "artifact") return "Artifact";
   return t.arg ? `${t.kind} ${t.arg}` : t.kind;
 }

@@ -1,0 +1,40 @@
+.view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--canvas-card);
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: calc(8px * var(--ui-scale));
+  padding: calc(6px * var(--ui-scale)) calc(10px * var(--ui-scale));
+  border-bottom: 1px solid var(--border-default);
+  background: var(--canvas-head);
+}
+
+.name {
+  color: var(--fg-default);
+  font-size: var(--tori-text-sm);
+}
+
+.note {
+  color: var(--fg-muted);
+  font-size: var(--tori-text-sm);
+}
+
+.frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: white;
+}
+
+.empty {
+  padding: calc(12px * var(--ui-scale));
+  color: var(--fg-muted);
+  font-size: var(--tori-text-sm);
+}

@@ -340,6 +340,10 @@ fn screen(app: &AppHandle) -> window::Answers {
                 Err(frame::RpcError::new(frame::REFUSED, "the Tori window is still loading"))
             }
             "chat.draft.check" => Ok(json!({})),
+            "artifact.written" => app
+                .emit("artifact://written", params)
+                .map(|_| json!({}))
+                .map_err(|e| frame::RpcError::new(frame::INTERNAL_ERROR, e.to_string())),
             "window.reveal" | "chat.draft" => {
                 crate::presence::raise_window(&app);
                 let event = if method == "chat.draft" {
