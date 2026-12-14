@@ -308,11 +308,17 @@ export function createComposerField(opts: ComposerFieldOptions): ComposerField {
   };
 }
 
+/** A span of a sent prompt that opens something when clicked. */
+export type PromptLink = { from: number; to: number; title: string; open: () => void };
+
 export type PromptFieldOptions = {
   parent: HTMLElement;
   doc: string;
   skills: readonly string[];
   chipFor: (label: string) => ChipSpec | null;
+  /** The links in a text, in order and never overlapping. Async, because a
+   *  path is a link only once the disk says it is there. */
+  links: (text: string) => Promise<PromptLink[]>;
 };
 
 export type PromptField = {
@@ -320,6 +326,24 @@ export type PromptField = {
   setSkills: (names: readonly string[]) => void;
   destroy: () => void;
 };
+
+const setLinks = StateEffect.define<readonly PromptLink[]>();
+
+const linkField = StateField.define<{ links: readonly PromptLink[]; marks: DecorationSet }>({
+  create: () => ({ links: [], marks: Decoration.none }),
+  update(value, tr) {
+    for (const e of tr.effects) {
+      if (!e.is(setLinks)) continue;
+      const marks = new RangeSetBuilder<Decoration>();
+      for (const l of e.value) {
+        marks.add(l.from, l.to, Decoration.mark({ class: "cm-link", attributes: { title: l.title } }));
+      }
+      return { links: e.value, marks: marks.finish() };
+    }
+    return tr.docChanged ? { links: [], marks: Decoration.none } : value;
+  },
+  provide: (f) => EditorView.decorations.from(f, (v) => v.marks),
+});
 
 /** A sent prompt, drawn by the composer's own field with editing taken away,
  *  so a message looks the same on both sides of send. */
@@ -339,9 +363,26 @@ export function createPromptField(opts: PromptFieldOptions): PromptField {
         // No ghosts: a replayed turn names images it no longer holds the bytes
         // for, and dashing those would say the turn never carried them.
         chipField(opts.chipFor, false),
-        // A sent prompt is a record, so its text cannot be dragged out as a
-        // move. Copying a selection still works.
-        EditorView.domEventHandlers({ dragstart: (e) => (e.preventDefault(), true) }),
+        linkField,
+        EditorView.domEventHandlers({
+          // A sent prompt is a record, so its text cannot be dragged out as a
+          // move. Copying a selection still works.
+          dragstart: (e) => (e.preventDefault(), true),
+          click: (e, v) => {
+            // A drag across a link to copy it ends in a click on it too.
+            if (!(window.getSelection()?.isCollapsed ?? true)) return false;
+            const mark = (e.target as Element | null)?.closest?.(".cm-link");
+            if (!mark) return false;
+            // A mark can be drawn in pieces, so the piece clicked may start
+            // inside its link.
+            const at = v.posAtDOM(mark);
+            const link = v.state.field(linkField).links.find((l) => l.from <= at && at < l.to);
+            if (!link) return false;
+            e.preventDefault();
+            link.open();
+            return true;
+          },
+        }),
         richSlot.of([]),
       ],
     }),
@@ -355,10 +396,22 @@ export function createPromptField(opts: PromptFieldOptions): PromptField {
     () => {},
   );
 
+  const scan = (text: string) =>
+    void opts.links(text).then(
+      (links) => {
+        if (!destroyed && links.length && view.state.doc.toString() === text) {
+          view.dispatch({ effects: setLinks.of(links) });
+        }
+      },
+      () => {},
+    );
+  scan(opts.doc);
+
   return {
     set(text) {
       if (text === view.state.doc.toString()) return;
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+      scan(text);
     },
     setSkills(names) {
       view.dispatch({ effects: skillsSlot.reconfigure(skillNames.of(names)) });

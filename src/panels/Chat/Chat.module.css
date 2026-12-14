@@ -521,6 +521,18 @@
   padding: 0;
 }
 
+/* A web address or a file on disk in a sent prompt, drawn as the same link
+   in a reply is. */
+.promptField :global(.cm-link) {
+  color: var(--accent-fg);
+  cursor: pointer;
+}
+
+.promptField :global(.cm-link:hover) {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
 /* A steer: the same person's message, delivered into the turn above it rather
    than opening one of its own. Inset from the right edge and tightened so it
    reads as an aside within that turn, not as the next thing asked. */

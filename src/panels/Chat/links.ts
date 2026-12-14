@@ -113,3 +113,39 @@ export function pathWords(text: string): { start: number; raw: string }[] {
   }
   return out;
 }
+
+/** A web address in plain text. Brackets and quotes end it, so one written as
+ *  `[docs](https://...)` or `"https://..."` stops where the markup does. */
+const URL_WORD = /\b(?:https?:\/\/|mailto:)[^\s<>()[\]{}"'`]+/gi;
+const CODE_SPAN = /`([^`\n]+)`/g;
+
+export type TextLink = {
+  from: number;
+  to: number;
+  target: Extract<LinkTarget, { kind: "external" | "file" | "outside" }>;
+};
+
+/**
+ * What in a typed prompt reads as a link, in document order and never
+ * overlapping: a web address, a path written in the text, and a code span that
+ * is a file name. A path is shape only, so the caller asks the disk before
+ * drawing it, as the reply side does.
+ */
+export function textLinks(text: string, cwd: string): TextLink[] {
+  const out: TextLink[] = [];
+  for (const m of text.matchAll(URL_WORD)) {
+    const url = m[0].replace(/[.,;:!?]+$/, "");
+    out.push({ from: m.index, to: m.index + url.length, target: { kind: "external", url } });
+  }
+  const add = (start: number, raw: string) => {
+    const at = pathTarget(raw, cwd);
+    if (!at) return;
+    const from = start + (raw.startsWith("@") ? 1 : 0);
+    const to = start + raw.length;
+    if (out.some((l) => from < l.to && to > l.from)) return;
+    out.push({ from, to, target: { kind: at.outside ? "outside" : "file", path: at.path, line: at.line } });
+  };
+  for (const w of pathWords(text)) add(w.start, w.raw);
+  for (const m of text.matchAll(CODE_SPAN)) add(m.index + 1, m[1]);
+  return out.sort((a, b) => a.from - b.from);
+}
