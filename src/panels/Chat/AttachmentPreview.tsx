@@ -1,4 +1,4 @@
-import { Errored, For, Loading, Match, Show, Switch, createMemo } from "solid-js";
+import { Errored, For, Loading, Match, Show, Switch, createEffect, createMemo, createSignal, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import Dialog from "../../components/Dialog/Dialog";
@@ -9,6 +9,9 @@ import { langOfPath } from "./highlight";
 import { attachmentKind } from "../../utils/chatCompose";
 import type { ContentBlock, RefTarget } from "../../utils/chatTypes";
 import { attachmentTip, thumbSrc } from "./attachmentInfo";
+import { emitWith, NAVIGATE, type NavTarget } from "../../utils/events";
+import { revealPaths } from "../../utils/pathActions";
+import { unitAt, type ForgeUnit } from "../../utils/sessionActivity";
 import styles from "./Chat.module.css";
 
 type FileRef = Extract<ContentBlock, { type: "fileRef" }>;
@@ -58,6 +61,10 @@ const OPEN_REF = {
   space: "Show space",
 } as const;
 
+/** What a dropped folder is: a checkout Tori tracks, or any other folder.
+ *  `unknown` while the disk has not answered. */
+type Folder = { kind: "unit"; unit: ForgeUnit } | { kind: "dir" } | { kind: "unknown" };
+
 function Facts(props: { lines: readonly string[] }) {
   return (
     <ul class={styles.previewFacts}>
@@ -87,6 +94,32 @@ export default function AttachmentPreview(props: {
   };
   const tip = () => (props.block ? attachmentTip(props.block) : null);
 
+  // A project or worktree dragged in from the sidebar arrives as a path like any
+  // file, and the editor has nothing to show for a folder. Only a whole path
+  // with no extension asks the disk, so a file's preview never waits on it.
+  const maybeFolder = () => {
+    const f = fileRef();
+    return f && f.startLine === null && !f.text && !/\.[^/.]+$/.test(f.path) ? f.path : null;
+  };
+  const [dirs, setDirs] = createSignal<Record<string, boolean>>({});
+  createEffect(maybeFolder, (path) => {
+    if (!path || unitAt(path) || path in untrack(dirs)) return;
+    void (async () => invoke<boolean>("fs_is_dir", { path }))().then(
+      (ok) => setDirs((d) => ({ ...d, [path]: ok === true })),
+      () => setDirs((d) => ({ ...d, [path]: false })),
+    );
+  });
+  const folder = (): Folder | null => {
+    const f = fileRef();
+    if (!f) return null;
+    const unit = unitAt(f.path);
+    if (unit) return { kind: "unit", unit };
+    if (maybeFolder() === null) return null;
+    const dir = dirs()[f.path];
+    if (dir === undefined) return { kind: "unknown" };
+    return dir ? { kind: "dir" } : null;
+  };
+
   const actions = (): JSX.Element => (
     <>
       <Show when={props.onOpenRef && props.block?.type === "ref" ? props.block.target : null}>
@@ -108,7 +141,22 @@ export default function AttachmentPreview(props: {
           </Button>
         )}
       </Show>
-      <Show when={fileRef() && !props.missing ? fileRef() : null}>
+      <Show when={folder()?.kind === "unit" ? (folder() as Extract<Folder, { kind: "unit" }>).unit : null}>
+        {(unit) => (
+          <Button
+            onClick={() => {
+              emitWith<NavTarget>(NAVIGATE, { folder: unit().folderPath, branch: unit().branch ?? undefined });
+              props.onClose();
+            }}
+          >
+            {unit().folderPath === unit().projectPath ? "Show project" : "Show worktree"}
+          </Button>
+        )}
+      </Show>
+      <Show when={folder()?.kind === "dir" ? fileRef() : null}>
+        {(f) => <Button onClick={() => void revealPaths([f().path])}>Show in Finder</Button>}
+      </Show>
+      <Show when={fileRef() && !props.missing && !folder() ? fileRef() : null}>
         {(f) => (
           <Button
             onClick={() => {
@@ -132,7 +180,7 @@ export default function AttachmentPreview(props: {
       title={tip()?.heading ?? ""}
       // A file's facts head its viewer. Anything else has only facts, which
       // the body shows, so saying them here as well would say them twice.
-      description={fileRef() ? tip()?.lines?.join(", ") : undefined}
+      description={fileRef() && !folder() ? tip()?.lines?.join(", ") : undefined}
       size="wide"
       onClose={() => props.onClose()}
       actions={actions()}
@@ -169,7 +217,7 @@ export default function AttachmentPreview(props: {
                 </div>
               )}
             </Match>
-            <Match when={fileRef()}>{(f) => <FileText block={f()} />}</Match>
+            <Match when={!folder() && fileRef()}>{(f) => <FileText block={f()} />}</Match>
             <Match when={textOf(block())}>{(text) => <p class={styles.previewProse}>{text()}</p>}</Match>
           </Switch>
         )}
