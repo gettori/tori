@@ -768,6 +768,44 @@ pub struct PlanSetParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ArtifactCreateParams {
+    /// What the user sees it listed as.
+    pub title: String,
+    /// `html` for a self contained page (inline script and style, CDN links allowed), or `markdown`.
+    pub kind: crate::artifacts::Kind,
+    /// The whole file.
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactUpdateParams {
+    /// The id artifact_create returned.
+    pub id: String,
+    /// The whole new file.
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactEditParams {
+    /// The id artifact_create returned.
+    pub id: String,
+    /// Text that occurs exactly once in the newest version.
+    pub old: String,
+    /// What replaces it.
+    pub new: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactReadParams {
+    /// The id artifact_create returned.
+    pub id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TopicPromoteParams {
     /// The member to give a worktree: its name, its repository, or the folder it reads from.
     pub member: String,
@@ -1198,6 +1236,7 @@ pub trait Backend: Send + Sync {
     fn budget(&self, principal: &Principal, params: BudgetParams) -> Result<Value, RpcError>;
     fn ask_create(&self, principal: &Principal, params: AskParams) -> Result<Value, RpcError>;
     fn plan_set(&self, session: &str, params: PlanSetParams) -> Result<Value, RpcError>;
+    fn artifact(&self, principal: &Principal, op: crate::artifacts::Op) -> Result<Value, RpcError>;
     fn topic_member_promote(&self, session: &str, params: TopicPromoteParams) -> Result<Value, RpcError>;
     fn ask_wait(&self, params: AskWaitParams) -> Result<Value, RpcError>;
     fn ask_answer(&self, principal: &Principal, params: AskAnswerParams) -> Result<Value, RpcError>;
@@ -1811,6 +1850,9 @@ pub mod tests {
         }
         fn plan_set(&self, _: &str, p: PlanSetParams) -> Result<Value, RpcError> {
             Ok(json!({ "items": p.items.len() }))
+        }
+        fn artifact(&self, _: &Principal, _: crate::artifacts::Op) -> Result<Value, RpcError> {
+            Ok(json!({}))
         }
         fn ask_wait(&self, p: AskWaitParams) -> Result<Value, RpcError> {
             Ok(json!({ "id": p.id }))

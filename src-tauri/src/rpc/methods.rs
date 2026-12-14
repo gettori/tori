@@ -3118,6 +3118,38 @@ impl Backend for DaemonBackend {
         Ok(json!({ "shown": shown }))
     }
 
+    fn artifact(&self, principal: &Principal, op: crate::artifacts::Op) -> Result<Value, RpcError> {
+        let identity = self.identity(principal);
+        let (session, model) = match principal {
+            Principal::Session(Caller::Chat(id)) => {
+                let model = self.chats.host.levers(id).and_then(|l| l.model);
+                (Some(id.clone()), model)
+            }
+            Principal::Session(Caller::Terminal(tab)) => (self.composer.session_of(tab), None),
+            _ => (None, None),
+        };
+        let transcript = session
+            .as_deref()
+            .zip(identity.agent.as_deref())
+            .and_then(|(id, agent)| crate::sessions::transcript_path(id, agent));
+        let caller = crate::artifacts::Caller {
+            cwd: identity.cwd,
+            session,
+            transcript,
+            agent: identity.agent,
+            model,
+        };
+        let projects = crate::config::project_dirs();
+        crate::artifacts::call(
+            crate::artifacts::Store::shared(),
+            &caller,
+            &crate::chats::root(),
+            &projects,
+            op,
+        )
+        .map_err(refused)
+    }
+
     fn ask_wait(&self, params: AskWaitParams) -> Result<Value, RpcError> {
         self.wait_for_answer(&params.id, params.timeout)
     }

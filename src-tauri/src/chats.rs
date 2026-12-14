@@ -60,8 +60,12 @@ fn space_dir(root: &Path, space: Option<&str>) -> Result<PathBuf, String> {
 /// A chat folder handed back from the frontend, accepted only as exactly
 /// `<root>/<space or .home>/<id>`, so a delete can never point anywhere else.
 fn chat_folder(root: &Path, folder: &str) -> Result<PathBuf, String> {
-    let refuse = || format!("not a chat folder: {folder}");
-    let rel = Path::new(folder).strip_prefix(root).map_err(|_| refuse())?;
+    let (space, id) = chat_at(root, folder).ok_or_else(|| format!("not a chat folder: {folder}"))?;
+    Ok(space_dir(root, space.as_deref())?.join(id))
+}
+
+pub fn chat_at(root: &Path, folder: &str) -> Option<(Option<String>, String)> {
+    let rel = Path::new(folder).strip_prefix(root).ok()?;
     let parts: Vec<&str> = rel
         .components()
         .map(|c| match c {
@@ -70,8 +74,10 @@ fn chat_folder(root: &Path, folder: &str) -> Result<PathBuf, String> {
         })
         .collect();
     match parts.as_slice() {
-        [space, id] if (*space == HOME || is_space(space)) && is_id(id) => Ok(root.join(space).join(id)),
-        _ => Err(refuse()),
+        [space, id] if (*space == HOME || is_space(space)) && is_id(id) => {
+            Some(((*space != HOME).then(|| space.to_string()), id.to_string()))
+        }
+        _ => None,
     }
 }
 

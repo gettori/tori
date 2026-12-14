@@ -2,6 +2,7 @@
 //! call it and how it reaches the backend. The dispatcher and `tori mcp`'s
 //! `tools/list` both read it, so a row added here is served and published.
 
+use crate::artifacts::Op;
 use schemars::{json_schema, schema_for, JsonSchema, Schema};
 use serde_json::{json, Value};
 
@@ -22,8 +23,9 @@ use super::server::{
     WorktreeRemoveParams, UNITS_GIT_MAX,
 };
 use super::server::{
-    AttemptNewParams, ChatCallParams, SpaceOrderParams, SpaceParams, TopicIdParams, TopicMemberAddParams,
-    TopicMemberOrderParams, TopicMemberParams, TopicNewParams, TopicRenameParams, TopicSpaceParams,
+    ArtifactCreateParams, ArtifactEditParams, ArtifactReadParams, ArtifactUpdateParams, AttemptNewParams,
+    ChatCallParams, SpaceOrderParams, SpaceParams, TopicIdParams, TopicMemberAddParams, TopicMemberOrderParams,
+    TopicMemberParams, TopicNewParams, TopicRenameParams, TopicSpaceParams,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,6 +138,8 @@ const DEVICES: &[CallerKind] = &[CallerKind::Device];
 const BROWSER: &[CallerKind] = &[CallerKind::Browser];
 
 const DEVICES_AND_BROWSER: &[CallerKind] = &[CallerKind::Device, CallerKind::Browser];
+const ARTIFACT_MAKERS: &[CallerKind] = &[CallerKind::Chat, CallerKind::Terminal, CallerKind::Worker];
+const ARTIFACT_REFUSAL: &str = "an artifact records the session that made it, so only an agent Tori runs makes one";
 const WATCH_REFUSAL: &str =
     "a watch wakes its chat with a new turn, so only a chat you drive can hold one; an autopilot worker's pull request already reaches the autopilot";
 
@@ -832,6 +836,58 @@ pub static METHODS: &[Method] = &[
         call: |b, p, v| match p {
             Principal::Session(Caller::Chat(session)) => b.plan_set(session, params(v)?),
             _ => Err(RpcError::new(INTERNAL_ERROR, "plan.set reached with a caller its row does not admit")),
+        },
+    },
+    Method {
+        name: "artifact.create",
+        description: "Make an artifact for the user: one self contained HTML page or Markdown file, kept by Tori outside the project, shown in a sandboxed preview and listed in the Artifacts library. Returns its id. Writes later in the same turn replace this version; a new turn makes a new one.",
+        params: schema::<ArtifactCreateParams>,
+        callers: ARTIFACT_MAKERS,
+        refusal: Some(ARTIFACT_REFUSAL),
+        outward: false,
+        read_only: false,
+        call: |b, p, v| {
+            let ArtifactCreateParams { title, kind, content } = params(v)?;
+            b.artifact(p, Op::Create { title, kind, content })
+        },
+    },
+    Method {
+        name: "artifact.update",
+        description: "Replace an artifact's whole content.",
+        params: schema::<ArtifactUpdateParams>,
+        callers: ARTIFACT_MAKERS,
+        refusal: Some(ARTIFACT_REFUSAL),
+        outward: false,
+        read_only: false,
+        call: |b, p, v| {
+            let ArtifactUpdateParams { id, content } = params(v)?;
+            b.artifact(p, Op::Update { id, content })
+        },
+    },
+    Method {
+        name: "artifact.edit",
+        description: "Change one part of an artifact: old must occur exactly once in its newest version.",
+        params: schema::<ArtifactEditParams>,
+        callers: ARTIFACT_MAKERS,
+        refusal: Some(ARTIFACT_REFUSAL),
+        outward: false,
+        read_only: false,
+        call: |b, p, v| {
+            let ArtifactEditParams { id, old, new } = params(v)?;
+            b.artifact(p, Op::Edit { id, old, new })
+        },
+    },
+    Method {
+        name: "artifact.read",
+        description: "An artifact's newest content, title and version.",
+        params: schema::<ArtifactReadParams>,
+        callers: ARTIFACT_MAKERS,
+        refusal: Some(ARTIFACT_REFUSAL),
+        outward: false,
+        read_only: true,
+        call: |b, p, v| {
+            let ArtifactReadParams { id } = params(v)?;
+            b.artifact(p, Op::Read { id })
         },
     },
     Method {

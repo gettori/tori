@@ -5,6 +5,7 @@ mod agent_lines;
 mod agent_plugins;
 mod agents;
 mod app_menu;
+mod artifacts;
 mod askpass;
 mod attached_folder;
 mod attachments;
