@@ -1,10 +1,8 @@
 import { For, Match, Switch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import type { Token } from "marked";
-import { invoke } from "@tauri-apps/api/core";
 import { sanitizeHtml } from "../../utils/sanitizeHtml";
 import { traceWork } from "../../utils/perfTrace";
-import { emitWith, NAVIGATE, type NavTarget } from "../../utils/events";
-import { openPlaced, placeKey, placeOf, type FilePlace } from "./filePlace";
+import { fileExists, followLink, openPlaced, placeKey, placeOf, type FilePlace } from "./filePlace";
 import { linkTarget, pathTarget, pathWords } from "./links";
 import { LINEWISE, PROSE } from "./chatMarked";
 import CodeBlock from "./CodeBlock";
@@ -12,17 +10,6 @@ import TrustedHtml from "../../components/TrustedHtml/TrustedHtml";
 import styles from "./Chat.module.css";
 
 type Segment = { kind: "prose"; html: string } | { kind: "code"; lang: string; code: string };
-
-/** Paths known to exist. Only hits are kept: a file the agent writes after it
- *  first named it has to become a link on the next render. */
-const existing = new Set<string>();
-
-async function fileExists(path: string): Promise<boolean> {
-  if (existing.has(path)) return true;
-  const ok = await invoke<boolean>("file_exists", { path }).catch(() => false);
-  if (ok) existing.add(path);
-  return ok;
-}
 
 type Named = { path: string; line?: number; place: FilePlace };
 
@@ -214,21 +201,10 @@ export default function Markdown(props: { text: string; cwd: string; breaks?: bo
     }
     const anchor = (e.target as Element | null)?.closest?.("a");
     if (!anchor) return;
-    // Before the switch, not inside it: an href this cannot place must still
+    // Whatever `followLink` makes of it: an href it cannot place must still
     // not be followed.
     e.preventDefault();
-    const target = linkTarget(anchor.getAttribute("href") ?? "", props.cwd);
-    if (target.kind === "external") {
-      // Through the opener plugin rather than `window.open`, which the webview
-      // is free to answer by navigating.
-      void invoke("plugin:opener|open_url", { url: target.url }).catch(() => {});
-    } else if (target.kind === "navigate") {
-      emitWith<NavTarget>(NAVIGATE, target.target);
-    } else if (target.kind === "file") {
-      openPlaced(target.path, target.line, { kind: "here" });
-    } else if (target.kind === "outside") {
-      openPlaced(target.path, target.line, placeOf(target.path, props.cwd));
-    }
+    followLink(linkTarget(anchor.getAttribute("href") ?? "", props.cwd), props.cwd);
   }
 
   // `Index`, not `For`: segments are positional. While streaming, positions

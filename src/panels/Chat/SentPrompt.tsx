@@ -5,7 +5,9 @@ import type { NavTarget, OpenInEditor, SessionAction } from "../../utils/events"
 import { openPrByNumber } from "../../utils/openPrTab";
 import { AttachmentChip, AttachmentGrid, InlineChip, type HeldBlock } from "./AttachmentChip";
 import AttachmentPreview from "./AttachmentPreview";
-import { createPromptField, mountChip, type ChipSpec } from "./composerField";
+import { createPromptField, mountChip, type ChipSpec, type PromptLink } from "./composerField";
+import { fileExists, followLink, placeOf } from "./filePlace";
+import { textLinks } from "./links";
 import styles from "./Chat.module.css";
 
 function openRef(t: RefTarget, cwd: string) {
@@ -25,6 +27,25 @@ function splitPrompt(blocks: readonly ContentBlock[]): { text: string; held: Hel
   return { text: typed ? last.text : "", held };
 }
 
+/** The links in a prompt, opened the way the same link in a reply opens. A path
+ *  that is not on disk stays text. */
+async function promptLinks(text: string, cwd: () => string): Promise<PromptLink[]> {
+  const found = textLinks(text, cwd());
+  const real = await Promise.all(found.map((l) => (l.target.kind === "external" ? true : fileExists(l.target.path))));
+  return found
+    .filter((_, i) => real[i])
+    .map(({ from, to, target }) => {
+      const place = target.kind === "external" ? null : placeOf(target.path, cwd());
+      return {
+        from,
+        to,
+        title:
+          target.kind === "external" ? target.url : place?.kind === "worktree" ? `Open in ${place.label}` : "Open file",
+        open: () => followLink(target, cwd()),
+      };
+    });
+}
+
 function labelOf(block: ContentBlock): string | null {
   if (block.type === "fileRef") return block.label ?? null;
   return block.type === "ref" ? block.label : null;
@@ -34,6 +55,7 @@ function PromptTextField(props: {
   text: string;
   skills: readonly string[];
   chipFor: (label: string) => ChipSpec | null;
+  cwd: string;
 }) {
   let field: ReturnType<typeof createPromptField> | undefined;
   const doc = untrack(() => props.text);
@@ -42,7 +64,8 @@ function PromptTextField(props: {
   // Built here rather than from a ref or onSettled: the field renders its chips as it
   // is made, which needs a root and a flush that neither of those allows.
   const host = (<div class={styles.promptField} />) as HTMLDivElement;
-  field = createPromptField({ parent: host, doc, skills, chipFor });
+  const links = (text: string) => promptLinks(text, () => untrack(() => props.cwd));
+  field = createPromptField({ parent: host, doc, skills, chipFor, links });
   onCleanup(() => field?.destroy());
   createEffect(
     () => props.text,
@@ -101,7 +124,7 @@ export default function SentPrompt(props: { blocks: readonly ContentBlock[]; cwd
         )}
       />
       <Show when={prompt().text}>
-        {(text) => <PromptTextField text={text()} skills={props.skills} chipFor={chipFor} />}
+        {(text) => <PromptTextField text={text()} skills={props.skills} chipFor={chipFor} cwd={props.cwd} />}
       </Show>
       <AttachmentPreview
         block={previewing()}
