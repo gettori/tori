@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "Tori",
+        "create": false,
         "width": 1400,
         "height": 900,
         "minWidth": 900,
@@ -33,7 +34,7 @@
         "connect-src": "'self' ipc: http://ipc.localhost asset: http://asset.localhost",
         "worker-src": "'self' blob:",
         "object-src": "'none'",
-        "frame-src": "'none'",
+        "frame-src": "tori-artifact:",
         "base-uri": "'self'",
         "form-action": "'none'"
       },
@@ -46,7 +47,7 @@
         "connect-src": "'self' ipc: http://ipc.localhost asset: http://asset.localhost ws://localhost:1420",
         "worker-src": "'self' blob:",
         "object-src": "'none'",
-        "frame-src": "'none'",
+        "frame-src": "tori-artifact:",
         "base-uri": "'self'",
         "form-action": "'none'"
       },

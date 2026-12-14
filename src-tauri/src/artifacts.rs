@@ -337,7 +337,16 @@ pub fn turn_of(transcript: Option<&str>, agent: Option<&str>) -> Turn {
         return Turn::untracked();
     };
     let turns = crate::sessions::transcript_turns(path, agent);
-    let Some(prompt) = turns.iter().rev().find(|t| t.role == "user") else {
+    // A tool result is a `user` line too, and the line after a compaction is
+    // its summary; neither starts a turn.
+    let starts_turn = |at: usize| {
+        let t = &turns[at];
+        let after_compaction = at
+            .checked_sub(1)
+            .is_some_and(|before| turns[before].role == "compaction");
+        t.role == "user" && !after_compaction && t.blocks.iter().any(|b| b.kind == "text" || b.kind == "image")
+    };
+    let Some(prompt) = (0..turns.len()).rev().find(|&at| starts_turn(at)).map(|at| &turns[at]) else {
         return Turn::untracked();
     };
     let text: String = prompt
@@ -416,6 +425,86 @@ pub fn call(store: &Store, caller: &Caller, chats_root: &Path, projects: &[PathB
             reply["content"] = json!(content);
             reply
         }),
+    }
+}
+
+pub const SCHEME: &str = "tori-artifact";
+// Network only: CDNs and fetches work, and nothing local (`asset:`, `ipc:`,
+// `tauri:`, `*.localhost`) is reachable. The sandbox alone let an `<img>` load
+// a file under $HOME, so this header is required, not belt and braces.
+const CSP: &str = "default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; \
+img-src data: blob: https:; font-src data: https:; connect-src https:";
+const BASE: &str = "<base target=\"_blank\">";
+
+#[derive(Serialize)]
+pub struct Shown {
+    id: String,
+    title: String,
+    kind: Kind,
+    version: u32,
+    path: String,
+}
+
+#[tauri::command(async)]
+pub fn artifact_get(id: String) -> Result<Shown, String> {
+    Store::shared().shown(&id)
+}
+
+impl Store {
+    fn shown(&self, id: &str) -> Result<Shown, String> {
+        let dir = self.dir(id)?;
+        let meta = Self::meta_in(&dir)?;
+        let version = meta.newest().n;
+        Ok(Shown {
+            path: Self::file(&dir, &meta, version).to_string_lossy().into_owned(),
+            id: meta.id,
+            title: meta.title,
+            kind: meta.kind,
+            version,
+        })
+    }
+}
+
+fn with_base(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let after = |tag: &str| {
+        let at = lower.match_indices(tag).map(|(at, _)| at).find(|&at| {
+            lower
+                .as_bytes()
+                .get(at + tag.len())
+                .is_some_and(|b| *b == b'>' || b.is_ascii_whitespace())
+        })?;
+        lower[at..].find('>').map(|end| at + end + 1)
+    };
+    let at = after("<head").or_else(|| after("<!doctype")).unwrap_or(0);
+    format!("{}{BASE}{}", &html[..at], &html[at..])
+}
+
+pub fn respond(store: &Store, path: &str) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{header, HeaderValue, StatusCode};
+    let reply = |status: StatusCode, kind: &'static str, body: Vec<u8>| {
+        let mut response = tauri::http::Response::new(body);
+        *response.status_mut() = status;
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+        headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+        response
+    };
+    let parts: Vec<&str> = path.strip_prefix('/').unwrap_or(path).split('/').collect();
+    let [id, version] = parts.as_slice() else {
+        return reply(StatusCode::NOT_FOUND, "text/plain", b"no such artifact".to_vec());
+    };
+    let Ok(version) = version.parse::<u32>() else {
+        return reply(StatusCode::NOT_FOUND, "text/plain", b"no such artifact".to_vec());
+    };
+    match store.read(id, Some(version)) {
+        Ok((meta, content)) if meta.kind == Kind::Html => reply(
+            StatusCode::OK,
+            "text/html; charset=utf-8",
+            with_base(&content).into_bytes(),
+        ),
+        Ok((_, content)) => reply(StatusCode::OK, "text/plain; charset=utf-8", content.into_bytes()),
+        Err(_) => reply(StatusCode::NOT_FOUND, "text/plain", b"no such artifact".to_vec()),
     }
 }
 
@@ -562,8 +651,10 @@ mod tests {
             .enumerate()
             .map(|(i, p)| {
                 let user = json!({ "type": "user", "cwd": "/p", "timestamp": format!("2026-07-12T10:00:0{i}.000Z"), "message": { "content": p } });
+                let call = json!({ "type": "assistant", "cwd": "/p", "timestamp": format!("2026-07-12T10:00:0{i}.300Z"), "message": { "content": [{ "type": "tool_use", "id": format!("t{i}"), "name": "Read", "input": {} }] } });
+                let result = json!({ "type": "user", "cwd": "/p", "timestamp": format!("2026-07-12T10:00:0{i}.400Z"), "message": { "content": [{ "type": "tool_result", "tool_use_id": format!("t{i}"), "content": "x" }] } });
                 let reply = json!({ "type": "assistant", "cwd": "/p", "timestamp": format!("2026-07-12T10:00:0{i}.500Z"), "message": { "content": [{ "type": "text", "text": "ok" }] } });
-                format!("{user}\n{reply}")
+                format!("{user}\n{call}\n{result}\n{reply}")
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -667,5 +758,64 @@ mod tests {
         .unwrap();
         assert_eq!(again["version"], json!(2));
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_scheme_serves_one_stored_version_with_its_policy_and_refuses_the_rest() {
+        let root = temp_dir("scheme");
+        let store = Store::at(root.clone());
+        let made = store
+            .create(
+                new(
+                    "t",
+                    "<!doctype html><html><head><title>x</title></head><body>hi</body></html>",
+                    Scope::Home,
+                ),
+                Turn::untracked(),
+            )
+            .unwrap();
+        let ok = respond(&store, &format!("/{}/1", made.id));
+        assert_eq!(ok.status(), 200);
+        assert_eq!(ok.headers()["Content-Security-Policy"], CSP);
+        let body = String::from_utf8(ok.body().clone()).unwrap();
+        assert!(
+            body.starts_with("<!doctype html><html><head><base target=\"_blank\"><title>"),
+            "{body}"
+        );
+
+        let outside = root.parent().unwrap().join("outside.html");
+        std::fs::write(&outside, "secret").unwrap();
+        for path in [
+            format!("/{}/2", made.id),
+            "/../outside.html".to_string(),
+            format!("/{}/../../outside.html", made.id),
+            "/not-an-id/1".to_string(),
+            format!("/{}", outside.display()),
+            format!("//{}/1", made.id),
+        ] {
+            let refused = respond(&store, &path);
+            assert_eq!(refused.status(), 404, "{path}");
+            assert_eq!(refused.headers()["Content-Security-Policy"], CSP, "{path}");
+            assert!(!String::from_utf8_lossy(refused.body()).contains("secret"), "{path}");
+        }
+        std::fs::remove_file(outside).ok();
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_base_tag_goes_in_the_head_or_after_the_doctype() {
+        assert_eq!(
+            with_base("<HTML><HEAD></HEAD></HTML>"),
+            "<HTML><HEAD><base target=\"_blank\"></HEAD></HTML>"
+        );
+        assert_eq!(
+            with_base("<!DOCTYPE html><p>x"),
+            "<!DOCTYPE html><base target=\"_blank\"><p>x"
+        );
+        assert_eq!(with_base("<p>x"), "<base target=\"_blank\"><p>x");
+        assert_eq!(
+            with_base("<header>h</header>"),
+            "<base target=\"_blank\"><header>h</header>"
+        );
     }
 }

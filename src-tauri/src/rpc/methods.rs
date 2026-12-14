@@ -3140,14 +3140,26 @@ impl Backend for DaemonBackend {
             model,
         };
         let projects = crate::config::project_dirs();
-        crate::artifacts::call(
+        let created = matches!(op, crate::artifacts::Op::Create { .. });
+        let shown = !matches!(op, crate::artifacts::Op::Read { .. }) && self.kind(principal) != CallerKind::Worker;
+        let cwd = caller.cwd.clone();
+        let reply = crate::artifacts::call(
             crate::artifacts::Store::shared(),
             &caller,
             &crate::chats::root(),
             &projects,
             op,
         )
-        .map_err(refused)
+        .map_err(refused)?;
+        if shown && self.screen.attached() {
+            let mut written = reply.clone();
+            written["created"] = json!(created);
+            written["cwd"] = json!(cwd);
+            if let Err(e) = self.screen.request("artifact.written", written) {
+                eprintln!("tori daemon: could not show artifact {}: {}", reply["id"], e.message);
+            }
+        }
+        Ok(reply)
     }
 
     fn ask_wait(&self, params: AskWaitParams) -> Result<Value, RpcError> {
