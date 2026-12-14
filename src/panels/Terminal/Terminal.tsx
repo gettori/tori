@@ -410,12 +410,6 @@ export default function Terminal(props: {
     });
   }
 
-  function announceActive(ws: string) {
-    const id = activeIdIn(ws);
-    const t = id ? open().find((o) => o.id === id) : undefined;
-    if (t) announce(t);
-  }
-
   // How many restores are in flight. A count rather than a flag because a
   // workspace switch can start a second one while the first is still awaiting,
   // and the first to finish must not un-suppress the other.
@@ -2363,13 +2357,16 @@ export default function Terminal(props: {
     const agent = agentId ?? draftAgent(ws, root);
     if (!agent) return;
     const auto = agentId ? null : untouchedAutoDraft(ws);
+    let id: string;
     if (auto) {
       autoDrafts.delete(ws);
       bringToFront(ws, auto);
+      id = auto;
     } else {
-      openChatDraft(ws, root, sel.projectName, agent, draftProfile(ws, root, agent));
+      id = openChatDraft(ws, root, sel.projectName, agent, draftProfile(ws, root, agent));
     }
-    announceActive(ws);
+    const t = latestTerminalModel().tabs.find((o) => o.id === id);
+    if (t) announce(t);
   }
 
   /**
