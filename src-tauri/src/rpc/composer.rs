@@ -213,6 +213,10 @@ impl Composer {
         self.dots.tab_of(session)
     }
 
+    pub fn session_of(&self, tab: &str) -> Option<String> {
+        self.dots.session_of(tab)
+    }
+
     // So a socket caller never waits on a window to notice a session exited.
     // Queued rather than run inline, which would put a pgrep on the caller's call.
     fn refresh_if_stale(&self) {

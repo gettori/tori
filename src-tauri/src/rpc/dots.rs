@@ -500,6 +500,12 @@ impl Dots {
         tab.map(|t| t.id.clone())
     }
 
+    pub fn session_of(&self, tab: &str) -> Option<String> {
+        let inner = self.inner();
+        let bound = inner.composed_tabs.iter().find(|t| t.id == tab && t.live);
+        bound.map(|t| t.session.clone())
+    }
+
     pub fn all(&self) -> Vec<Change> {
         self.inner().dots.values().cloned().collect()
     }
