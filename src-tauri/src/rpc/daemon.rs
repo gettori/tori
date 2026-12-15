@@ -270,6 +270,19 @@ struct ResizeParams {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ArtifactRenameParams {
+    id: String,
+    title: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArtifactDeleteParams {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AttentionParams {
     session: Option<String>,
     focused: bool,
@@ -700,6 +713,22 @@ impl Daemon {
                 Ok(json!({}))
             }
             "dots" => Ok(json!(self.composer.dots_all())),
+            "artifact.rename" => {
+                let p: ArtifactRenameParams =
+                    serde_json::from_value(req.params.clone()).map_err(|_| parse("artifact.rename"))?;
+                crate::artifacts::Store::shared()
+                    .rename(&p.id, &p.title)
+                    .map_err(|e| RpcError::new(REFUSED, e))?;
+                Ok(json!({}))
+            }
+            "artifact.delete" => {
+                let p: ArtifactDeleteParams =
+                    serde_json::from_value(req.params.clone()).map_err(|_| parse("artifact.delete"))?;
+                crate::artifacts::Store::shared()
+                    .delete(&p.id)
+                    .map_err(|e| RpcError::new(REFUSED, e))?;
+                Ok(json!({}))
+            }
             "shutdown" => {
                 eprintln!("tori daemon: stopping, asked by the window");
                 self.stop();
@@ -718,7 +747,7 @@ impl Daemon {
             }
             name => Err(RpcError::new(
                 METHOD_NOT_FOUND,
-                format!("the window link carries mint, revoke, publish, pty, session facts and shutdown, not {name}"),
+                format!("the window link carries mint, revoke, publish, pty, session facts, artifact edits and shutdown, not {name}"),
             )),
         }
     }
