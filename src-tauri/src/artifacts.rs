@@ -312,6 +312,14 @@ impl Store {
         let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
         std::fs::remove_dir_all(&dir).map_err(|e| format!("cannot delete {}: {e}", dir.display()))
     }
+
+    pub fn delete_from(&self, origin: &Origin) -> Result<usize, String> {
+        let gone: Vec<Meta> = self.list(None).into_iter().filter(|m| origin.made(m)).collect();
+        for meta in &gone {
+            self.delete(&meta.id)?;
+        }
+        Ok(gone.len())
+    }
 }
 
 /// The turn the caller is in: its transcript's last user prompt, by timestamp,
@@ -366,6 +374,22 @@ pub fn scope_of(cwd: Option<&str>, chats_root: &Path, projects: &[PathBuf]) -> (
     match crate::rpc::events::project_of(cwd, projects) {
         Some(path) => (Scope::Project { path }, None),
         None => (Scope::Home, None),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    Chat(String),
+    Space(String),
+}
+
+impl Origin {
+    fn made(&self, meta: &Meta) -> bool {
+        match self {
+            Self::Chat(id) => meta.source.chat.as_deref() == Some(id.as_str()),
+            Self::Space(name) => matches!(&meta.scope, Scope::Space { name: n } if n == name),
+        }
     }
 }
 
@@ -627,6 +651,34 @@ mod tests {
         assert!(store.delete("..").is_err());
         store.delete(&made.id).unwrap();
         assert!(store.read(&made.id, None).is_err());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn deleting_one_chats_artifacts_leaves_a_sibling_chats_in_the_same_space() {
+        let root = temp_dir("delete_from");
+        let store = Store::at(root.clone());
+        let space = Scope::Space { name: "work".into() };
+        let from = |chat: &str| {
+            let mut made = new(chat, "x", space.clone());
+            made.source.chat = Some(chat.into());
+            made
+        };
+        store.create(from("c1"), Turn::untracked()).unwrap();
+        store.create(from("c1"), Turn::untracked()).unwrap();
+        store.create(from("c2"), Turn::untracked()).unwrap();
+        store.create(new("home", "x", Scope::Home), Turn::untracked()).unwrap();
+
+        assert_eq!(store.delete_from(&Origin::Chat("c1".into())).unwrap(), 2);
+        let mut left: Vec<String> = store.list(None).into_iter().map(|m| m.title).collect();
+        left.sort();
+        assert_eq!(left, ["c2", "home"]);
+
+        assert_eq!(store.delete_from(&Origin::Space("work".into())).unwrap(), 1);
+        assert_eq!(
+            store.list(None).into_iter().map(|m| m.title).collect::<Vec<_>>(),
+            ["home"]
+        );
         std::fs::remove_dir_all(root).ok();
     }
 

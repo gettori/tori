@@ -347,6 +347,7 @@ import {
 import TopicRows, { matchesTopic, type TopicFold } from "./TopicRows";
 import rows from "./SidebarRows.module.css";
 import ForkReviewMark from "./ForkReviewMark";
+import { countArtifacts } from "../Editor/artifactStore";
 import styles from "./LeftSidebar.module.css";
 
 // Glyph for a branch-unit row, keyed by its git kind: a worktree (or an empty
@@ -991,6 +992,7 @@ export default function LeftSidebar(props: {
     loading: boolean;
     runningCount: number;
     sizeBytes: number | null;
+    artifacts: number | null;
   } | null>(null);
 
   // For folding an absolute path to `~` in the delete confirmation. Read once
@@ -1806,6 +1808,7 @@ export default function LeftSidebar(props: {
       loading: true,
       runningCount: 0,
       sizeBytes: null,
+      artifacts: 0,
     });
     // Only patch the request if it still targets this space (guards a fast re-open).
     const forThis = (fn: (r: NonNullable<ReturnType<typeof deleteReq>>) => typeof r) =>
@@ -1814,6 +1817,9 @@ export default function LeftSidebar(props: {
       .then((pv) => forThis((r) => ({ ...r, entries: pv.entries, sizeBytes: pv.sizeBytes, loading: false })))
       .catch(() => forThis((r) => ({ ...r, loading: false })));
     countRunningAgents(g.path).then((n) => forThis((r) => ({ ...r, runningCount: n })));
+    void countArtifacts((a) => a.scope.kind === "space" && a.scope.name === g.name).then((n) =>
+      forThis((r) => ({ ...r, artifacts: n })),
+    );
   }
 
   // Open the typed-name confirmation for removing a non-git project folder. Reuses
@@ -1828,6 +1834,7 @@ export default function LeftSidebar(props: {
       loading: true,
       runningCount: 0,
       sizeBytes: null,
+      artifacts: 0,
     });
     const forThis = (fn: (r: NonNullable<ReturnType<typeof deleteReq>>) => typeof r) =>
       setDeleteReq((r) => (r && r.path === p.path ? fn(r) : r));
@@ -1850,6 +1857,7 @@ export default function LeftSidebar(props: {
       loading: true,
       runningCount: 0,
       sizeBytes: null,
+      artifacts: 0,
     });
     const forThis = (fn: (r: NonNullable<ReturnType<typeof deleteReq>>) => typeof r) =>
       setDeleteReq((r) => (r && r.path === p.path ? fn(r) : r));
@@ -1899,7 +1907,7 @@ export default function LeftSidebar(props: {
     for (const t of topics().filter((t) => inSpace(t, space))) await topicActions.discard(t);
   }
 
-  async function confirmDeleteSpace() {
+  async function confirmDeleteSpace(dropArtifacts: boolean) {
     const req = deleteReq();
     if (!req) return;
     setDeleteReq(null);
@@ -1915,7 +1923,7 @@ export default function LeftSidebar(props: {
         }
       }
       emitWith<PurgeUnderPath>(PURGE_UNDER_PATH, { path: req.path });
-      await invoke(cmd, { path: req.path });
+      await invoke(cmd, req.mode === "space" ? { path: req.path, dropArtifacts } : { path: req.path });
       dropSelectionUnder((f) => isUnderPath(f, req.path));
       await loadConfig();
     } catch (e) {
@@ -2982,16 +2990,27 @@ export default function LeftSidebar(props: {
 
   async function deleteChat(c: Chat) {
     const name = c.name ?? NEW_CHAT_NAME;
+    const made = await countArtifacts((a) => a.source.chat === c.id);
+    let dropArtifacts = false;
+    const kept =
+      made === null
+        ? " Tori could not list its artifacts, so any it made stay in the Library."
+        : made === 1
+          ? " Its artifact stays in the Library, with the prompt that made it."
+          : made > 1
+            ? ` Its ${made} artifacts stay in the Library, with the prompts that made them.`
+            : "";
     const ok = await askConfirm({
       title: `Delete ${name}?`,
-      message: "Its conversation and the files it made are removed. This cannot be undone.",
+      message: `Its conversation and the files it made are removed. This cannot be undone.${kept}`,
       confirmLabel: "Delete chat",
       danger: true,
+      ...(made ? { altLabel: "Delete chat and artifacts", onAlt: () => (dropArtifacts = true) } : {}),
     });
-    if (!ok) return;
+    if (!ok && !dropArtifacts) return;
     try {
       for (const s of c.sessions) await tearDownSession(s);
-      await invoke("chat_delete", { folder: c.folder });
+      await invoke("chat_delete", { folder: c.folder, dropArtifacts });
       purgeWorkspace(chatKey(c.id));
       forgetChat(c.id);
       if (selectedChatId() === c.id) props.onSelect(null);
@@ -5387,7 +5406,8 @@ export default function LeftSidebar(props: {
                 : undefined
             }
             spaces={config()?.spaces}
-            onConfirm={() => confirmDeleteSpace()}
+            artifacts={req().mode === "space" ? req().artifacts : undefined}
+            onConfirm={(dropArtifacts) => confirmDeleteSpace(dropArtifacts)}
             onCancel={() => setDeleteReq(null)}
           />
         )}
@@ -5399,6 +5419,11 @@ export default function LeftSidebar(props: {
           message={confirmReq()!.message}
           confirmLabel={confirmReq()!.confirmLabel}
           danger={confirmReq()!.danger}
+          altLabel={confirmReq()!.altLabel}
+          onAlt={() => {
+            confirmReq()!.onAlt?.();
+            resolveConfirm(false);
+          }}
           onConfirm={() => resolveConfirm(true)}
           onCancel={() => resolveConfirm(false)}
         />

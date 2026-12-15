@@ -221,6 +221,10 @@ const KEPT = new Map<string, Kept>([
   ["panels/Editor/PullRequests/PrList.tsx", { count: 2, reason: TRUNCATION }],
   ["panels/Editor/CheckpointTimeline.tsx", { count: 1, reason: `one ${HEADING}` }],
   [
+    "panels/Editor/ArtifactView.tsx",
+    { count: 1, reason: "an `iframe`'s accessible name, which a frame needs and which shows no hover text" },
+  ],
+  [
     "panels/Editor/Editor.tsx",
     {
       count: 4,
@@ -431,8 +435,10 @@ const KEPT = new Map<string, Kept>([
  *  branch names wrap instead of truncating, so the head ref needs no title.
  *
  *  **Up three** with submodules: the tree's submodule badge, a tool call's
- *  submodule chip and the changed submodule list's repo root. */
-const RAW_ELEMENT_TITLES = 82;
+ *  submodule chip and the changed submodule list's repo root.
+ *
+ *  **Up one** with artifacts: the preview frame's name. */
+const RAW_ELEMENT_TITLES = 83;
 /** Of those, the ones on a `div` that also carries an `onClick`. Its own ticket
  *  (see the header); pinned here so the list cannot grow quietly. The Changes
  *  panel's stash row is one: a click expands it to its files. */
@@ -568,6 +574,7 @@ describe("the title= guard", () => {
       div: 12,
       // The usage readout's breakdown moved from a span to the `dl` it now is.
       dl: 1,
+      iframe: 1,
       img: 1,
       li: 1,
       p: 1,

@@ -2140,13 +2140,16 @@ fn do_delete_space(root: Option<&str>, path: &str) -> Result<PathBuf, String> {
 /// confirmation lives in the UI. Non-atomic: a mid-delete failure can leave a
 /// partial folder, surfaced as an error. Emits `config://changed` to re-discover.
 #[tauri::command(async)]
-pub fn delete_space(app: AppHandle, path: String) -> Result<(), String> {
+pub fn delete_space(app: AppHandle, path: String, drop_artifacts: bool) -> Result<(), String> {
     // Load-modify-save on the config store: serialized behind a named
     // lock now that commands no longer queue on one IPC thread.
     let _store = crate::exec::cross_process_store_lock("config")?;
     let text = ensure_config()?;
     let raw: RawConfig = toml::from_str(&text).map_err(|e| e.to_string())?;
     let dir = do_delete_space(raw.discovery.roots.first().map(|s| s.as_str()), &path)?;
+    if let (true, Some(name)) = (drop_artifacts, dir.file_name().and_then(|n| n.to_str())) {
+        crate::rpc::daemon_request("artifact.delete_from", serde_json::json!({ "space": name }))?;
+    }
     std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
     if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
         crate::chats::delete_space_chats(name)?;

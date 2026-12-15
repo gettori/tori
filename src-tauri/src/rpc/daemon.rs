@@ -721,6 +721,14 @@ impl Daemon {
                     .map_err(|e| RpcError::new(REFUSED, e))?;
                 Ok(json!({}))
             }
+            "artifact.delete_from" => {
+                let origin: crate::artifacts::Origin =
+                    serde_json::from_value(req.params.clone()).map_err(|_| parse("artifact.delete_from"))?;
+                let deleted = crate::artifacts::Store::shared()
+                    .delete_from(&origin)
+                    .map_err(|e| RpcError::new(REFUSED, e))?;
+                Ok(json!({ "deleted": deleted }))
+            }
             "artifact.delete" => {
                 let p: ArtifactDeleteParams =
                     serde_json::from_value(req.params.clone()).map_err(|_| parse("artifact.delete"))?;

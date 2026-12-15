@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import { parseSyntheticId } from "../../utils/syntheticTabs";
 
 export type ArtifactKind = "html" | "markdown";
@@ -39,6 +40,11 @@ export function noteArtifactWritten(w: ArtifactWritten) {
   setTitles((t) => ({ ...t, [w.id]: w.title }));
   setWriteCounts((n) => ({ ...n, [w.id]: (n[w.id] ?? 0) + 1 }));
   setAllWrites((n) => n + 1);
+}
+
+export async function countArtifacts(made: (a: ListedArtifact) => boolean): Promise<number | null> {
+  const all = await invoke<ListedArtifact[]>("artifact_list").catch(() => null);
+  return all && all.filter(made).length;
 }
 
 export function noteArtifactRenamed(id: string, title: string) {

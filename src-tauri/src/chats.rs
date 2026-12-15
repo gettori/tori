@@ -102,8 +102,15 @@ fn new_in(root: &Path, space: Option<&str>) -> Result<NewChat, String> {
 }
 
 #[tauri::command(async)]
-pub fn chat_delete(folder: String) -> Result<(), String> {
-    remove(&chat_folder(&root(), &folder)?)
+pub fn chat_delete(folder: String, drop_artifacts: bool) -> Result<(), String> {
+    let root = root();
+    let dir = chat_folder(&root, &folder)?;
+    if drop_artifacts {
+        if let Some((_, chat)) = chat_at(&root, &folder) {
+            crate::rpc::daemon_request("artifact.delete_from", serde_json::json!({ "chat": chat }))?;
+        }
+    }
+    remove(&dir)
 }
 
 /// Every chat of a deleted space goes with it. Called after the space folder

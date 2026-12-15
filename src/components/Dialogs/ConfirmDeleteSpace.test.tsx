@@ -322,4 +322,27 @@ describe("ConfirmDeleteSpace", () => {
     expect(screen.getByText("Deleted")).toBeTruthy();
     expect(screen.getByText("And everything in it, including .git")).toBeTruthy();
   });
+
+  it("keeps the space's artifacts unless the box is ticked", () => {
+    const keep = open({ artifacts: 2 });
+    expect(screen.getByText(/stay in the Library under Home, with the prompts that made them/)).toBeTruthy();
+    const box = screen.getByRole("checkbox", { name: "Delete its 2 artifacts too" }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.input(keep.input(), { target: { value: "work" } });
+    fireEvent.click(del());
+    expect(keep.onConfirm).toHaveBeenCalledWith(false);
+  });
+
+  it("deletes the space's artifacts with it when the box is ticked", () => {
+    const drop = open({ artifacts: 1 });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Delete its artifact too" }));
+    fireEvent.input(drop.input(), { target: { value: "work" } });
+    fireEvent.click(del());
+    expect(drop.onConfirm).toHaveBeenCalledWith(true);
+  });
+
+  it("says nothing about artifacts when the space has none", () => {
+    open();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
 });
