@@ -99,7 +99,14 @@ import GraphView from "./GraphView";
 import DebugSourceView from "./DebugSourceView";
 import LspLogView from "./LspLogView";
 import ArtifactView from "./ArtifactView";
-import { artifactTabTitle, noteArtifactWritten, opensHere, type ArtifactWritten } from "./artifactStore";
+import {
+  artifactTabTitle,
+  noteArtifactWritten,
+  opensHere,
+  parseArtifactArg,
+  type ArtifactScope,
+  type ArtifactWritten,
+} from "./artifactStore";
 import ImageView, { isImagePath } from "./ImageView";
 import PdfToolbar from "./PdfToolbar";
 import { isPdfPath, releasePdfsExcept } from "./pdfDocument";
@@ -229,6 +236,7 @@ import {
 } from "../../utils/events";
 import { copyPaths, openInDefaultApp, revealPaths } from "../../utils/pathActions";
 import { isUnderPath, mentionPath } from "../../utils/pathScope";
+import { chatById } from "../../utils/chats";
 import { isReference, rootOf, selectionRoot, workspaceKey } from "../../utils/topics";
 import {
   createTopicMembers,
@@ -752,7 +760,7 @@ export default function Editor(props: {
   const [hiddenModes, setHiddenModes] = createSignal<RightMode[]>(loadHiddenModes());
   function modeAvailable(m: RightMode): boolean {
     if (chatId()) return m === "artifacts";
-    return m !== "artifacts" && !hiddenModes().includes(m);
+    return !hiddenModes().includes(m);
   }
   function toggleMode(m: RightMode) {
     const hiding = !hiddenModes().includes(m);
@@ -993,6 +1001,12 @@ export default function Editor(props: {
   const topicId = createMemo(() => (props.selected?.kind === "topic" ? (props.selected.topicId ?? null) : null));
   const chatId = createMemo(() => (props.selected?.kind === "chat" ? (props.selected.chatId ?? null) : null));
   const members = createTopicMembers(topicId);
+  const library = createMemo<ArtifactScope>(() => {
+    const chat = chatById(chatId());
+    if (chatId()) return chat?.space ? { kind: "space", name: chat.space } : { kind: "home" };
+    const project = props.selected?.projectPath;
+    return project ? { kind: "project", path: project } : { kind: "home" };
+  });
 
   // Which member a tab's file sits in, for the surfaces that have to name the
   // repo. Null outside a Topic, and for a synthetic view, which belongs to
@@ -1473,13 +1487,13 @@ export default function Editor(props: {
   // A selection without an available Session tab falls back to Files, so the
   // pane is never stuck on a mode the current selection can't show.
   createEffect(
-    () => [chatId(), rightMode()] as const,
-    ([chat, mode]) => {
+    () => [chatId(), rightMode(), modeAvailable(rightMode())] as const,
+    ([chat, mode, available]) => {
       if (chat) {
         if (mode !== "artifacts") setRightMode("artifacts");
         return;
       }
-      if (mode === "artifacts") setRightMode(untrack(rightTabs)[0]?.mode ?? "files");
+      if (!available) setRightMode(untrack(rightTabs)[0]?.mode ?? "files");
     },
   );
 
@@ -3361,7 +3375,7 @@ export default function Editor(props: {
                   <LspLogView root={t().workspace} serverId={t().arg} />
                 </Show>
                 <Show when={t().kind === "artifact"}>
-                  <ArtifactView id={t().arg} />
+                  <ArtifactView id={parseArtifactArg(t().arg).id} version={parseArtifactArg(t().arg).version} />
                 </Show>
                 <Show when={t().kind === "conflict"}>
                   {/* Resolving rewrites the file, so it reports on the same
@@ -3600,7 +3614,7 @@ export default function Editor(props: {
             class={styles.rightTabsMenu}
             disabled={!!chatId()}
             menu={
-              <For each={modeOrder().filter((m) => m !== "artifacts")}>
+              <For each={modeOrder()}>
                 {(m) => (
                   <MenuRow closeOnSelect={false} onClick={() => toggleMode(m)}>
                     <span class={styles.checkSlot}>
@@ -3731,8 +3745,16 @@ export default function Editor(props: {
               {focusMemberLine()}
               <DebugPanel root={focusRoot()} selected={props.selected} />
             </Match>
-            <Match when={rightMode() === "artifacts" && chatId()}>
-              {(id) => <ArtifactsPanel chatId={id()} root={root() ?? ""} activePath={shownFileId()} />}
+            <Match when={rightMode() === "artifacts"}>
+              <ArtifactsPanel
+                chatId={chatId()}
+                sessionId={props.selected?.sessionId ?? null}
+                library={library()}
+                root={root() ?? ""}
+                activePath={shownFileId()}
+                askText={askText}
+                askConfirm={askConfirm}
+              />
             </Match>
             <Match when={rightMode() === "session" && !props.selected?.sessionId}>
               <div class={styles.rightEmpty}>Select a session to see the files it touched.</div>

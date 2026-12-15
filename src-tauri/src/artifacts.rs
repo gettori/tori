@@ -80,10 +80,6 @@ impl Meta {
             .expect("an artifact is created with its first version")
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Library panel and chat delete are its callers")
-    )]
     pub fn updated(&self) -> u64 {
         self.newest().at
     }
@@ -283,10 +279,6 @@ impl Store {
         Ok((meta, content))
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Library panel and chat delete are its callers")
-    )]
     pub fn list(&self, scope: Option<&Scope>) -> Vec<Meta> {
         let Ok(entries) = std::fs::read_dir(&self.root) else {
             return Vec::new();
@@ -300,10 +292,6 @@ impl Store {
         all
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Library panel and chat delete are its callers")
-    )]
     pub fn rename(&self, id: &str, title: &str) -> Result<Meta, String> {
         let title = title.trim();
         if title.is_empty() {
@@ -318,10 +306,6 @@ impl Store {
         Ok(meta)
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Library panel and chat delete are its callers")
-    )]
     pub fn delete(&self, id: &str) -> Result<(), String> {
         let dir = self.dir(id)?;
         let lock = self.lock(id);
@@ -446,15 +430,55 @@ pub struct Shown {
 }
 
 #[tauri::command(async)]
-pub fn artifact_get(id: String) -> Result<Shown, String> {
-    Store::shared().shown(&id)
+pub fn artifact_get(id: String, version: Option<u32>) -> Result<Shown, String> {
+    Store::shared().shown(&id, version)
+}
+
+#[derive(Debug, Serialize)]
+pub struct Listed {
+    #[serde(flatten)]
+    meta: Meta,
+    live: Option<bool>,
+}
+
+#[tauri::command(async)]
+pub fn artifact_list() -> Vec<Listed> {
+    listed(Store::shared(), &crate::chats::root())
+}
+
+fn listed(store: &Store, chats_root: &Path) -> Vec<Listed> {
+    store
+        .list(None)
+        .into_iter()
+        .map(|meta| {
+            let live = source_live(&meta.source, chats_root);
+            Listed { meta, live }
+        })
+        .collect()
+}
+
+fn source_live(source: &Source, chats_root: &Path) -> Option<bool> {
+    match (&source.chat, &source.transcript) {
+        (Some(chat), _) => Some(
+            std::fs::read_dir(chats_root)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|space| space.path().join(chat).is_dir()),
+        ),
+        (None, Some(transcript)) => Some(Path::new(transcript).is_file()),
+        (None, None) => None,
+    }
 }
 
 impl Store {
-    fn shown(&self, id: &str) -> Result<Shown, String> {
+    fn shown(&self, id: &str, version: Option<u32>) -> Result<Shown, String> {
         let dir = self.dir(id)?;
         let meta = Self::meta_in(&dir)?;
-        let version = meta.newest().n;
+        let version = version.unwrap_or(meta.newest().n);
+        if !meta.versions.iter().any(|v| v.n == version) {
+            return Err(format!("artifact {id} has no version {version}"));
+        }
         Ok(Shown {
             path: Self::file(&dir, &meta, version).to_string_lossy().into_owned(),
             id: meta.id,

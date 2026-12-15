@@ -1,17 +1,41 @@
 import { Errored, For, Show, createDeferred, createSignal, onCleanup, onSettled, refresh } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { File, FileCode, FileImage, FileSpreadsheet, FileText } from "../../components/Icon/icons";
+import { Ellipsis, File, FileCode, FileImage, FileSpreadsheet, FileText } from "../../components/Icon/icons";
 import type { IconGlyph } from "../../components/Icon/icons";
 import Icon from "../../components/Icon/Icon";
 import Button from "../../components/Button/Button";
+import Dropdown from "../../components/Menu/Dropdown";
+import type { MenuItem } from "../../components/Menu/rows";
+import type { ConfirmOpts } from "../../components/Dialogs/ConfirmDialog";
 import { WorkingMark } from "../../components/Icon/statusMarks";
 import { GroupHead } from "../LeftSidebar/SidebarRows";
 import { bytes } from "../Chat/toolRenderers";
-import { chatById } from "../../utils/chats";
+import { chatById, chatTime } from "../../utils/chats";
 import { isEditingNow } from "../../utils/editingNow";
 import { isUnderPath } from "../../utils/pathScope";
-import { emitWith, OPEN_IN_EDITOR, type FsChanged, type OpenInEditor } from "../../utils/events";
+import {
+  emitWith,
+  NAVIGATE,
+  OPEN_IN_EDITOR,
+  TOAST,
+  type FsChanged,
+  type NavTarget,
+  type OpenInEditor,
+  type ToastEvent,
+} from "../../utils/events";
+import { parseSyntheticId, syntheticId } from "../../utils/syntheticTabs";
+import { samePath } from "../LeftSidebar/attempts";
+import {
+  anyWritesHeard,
+  artifactArg,
+  noteArtifactRenamed,
+  parseArtifactArg,
+  type ArtifactScope,
+  type ArtifactVersion,
+  type ListedArtifact,
+} from "./artifactStore";
 import styles from "./ArtifactsPanel.module.css";
 
 export type Artifact = { path: string; name: string; size: number; modified: number };
@@ -34,14 +58,61 @@ export function artifactKind(name: string): { label: string; icon: IconGlyph } {
   return { label: ext || "File", icon: File };
 }
 
-export default function ArtifactsPanel(props: { chatId: string; root: string; activePath?: string | null }) {
+type Known = { spaces: string[]; projects: string[] };
+type ConfigLists = {
+  spaces?: { name: string; projects: { path: string }[] }[];
+  global?: { projects: { path: string }[] };
+};
+
+const NO_FILES: Artifacts = { made: [], added: [] };
+const SEP = " \u00b7 ";
+const LABEL_CAP = 60;
+
+function sameScope(a: ArtifactScope, b: ArtifactScope): boolean {
+  if (a.kind === "project") return b.kind === "project" && samePath(a.path, b.path);
+  if (a.kind === "space") return b.kind === "space" && a.name === b.name;
+  return b.kind === "home";
+}
+
+function scopeGone(scope: ArtifactScope, known: Known): boolean {
+  if (scope.kind === "space") return !known.spaces.includes(scope.name);
+  if (scope.kind === "project") return !known.projects.some((p) => samePath(p, scope.path));
+  return false;
+}
+
+function knownOf(cfg: ConfigLists): Known {
+  const spaces = cfg.spaces ?? [];
+  return {
+    spaces: spaces.map((g) => g.name),
+    projects: [...spaces.flatMap((g) => g.projects), ...(cfg.global?.projects ?? [])].map((p) => p.path),
+  };
+}
+
+function versionLabel(v: ListedArtifact["versions"][number]): string {
+  const prompt = v.prompt?.replace(/\s+/g, " ").trim() || "No prompt kept";
+  return `v${v.n}: ${prompt.length > LABEL_CAP ? `${prompt.slice(0, LABEL_CAP)}...` : prompt}`;
+}
+
+export default function ArtifactsPanel(props: {
+  chatId: string | null;
+  sessionId?: string | null;
+  library: ArtifactScope;
+  root: string;
+  activePath?: string | null;
+  askText: (title: string, initial?: string) => Promise<string | null>;
+  askConfirm: (opts: ConfirmOpts) => Promise<boolean>;
+}) {
   const [madeOpen, setMadeOpen] = createSignal(true);
   const [addedOpen, setAddedOpen] = createSignal(true);
+  const [sessionOpen, setSessionOpen] = createSignal(true);
+  const [libraryOpen, setLibraryOpen] = createSignal(true);
+  const [orphansOpen, setOrphansOpen] = createSignal(true);
 
   // Keyed on the transcripts and their stamps, which move at each turn end:
   // that is when an attachment can first appear.
   const list = createDeferred<Artifacts>(
     () => {
+      if (!props.chatId) return NO_FILES;
       const chat = chatById(props.chatId);
       const sessions = chat?.sessions ?? [];
       for (const s of sessions) void s.last_active;
@@ -50,8 +121,39 @@ export default function ArtifactsPanel(props: { chatId: string; root: string; ac
         transcripts: sessions.map((s) => s.path),
       });
     },
-    { loadingValue: { made: [], added: [] } },
+    { loadingValue: NO_FILES },
   );
+
+  const stored = createDeferred<ListedArtifact[]>(
+    () => {
+      anyWritesHeard();
+      return invoke<ListedArtifact[]>("artifact_list");
+    },
+    { loadingValue: [] },
+  );
+  const known = createDeferred<Known | null>(
+    () =>
+      invoke<ConfigLists | null>("get_config")
+        .then((cfg) => (cfg ? knownOf(cfg) : null))
+        .catch((e) => {
+          emitWith<ToastEvent>(TOAST, {
+            message: `Tori could not read its spaces, so artifacts from removed ones are not listed: ${String(e)}`,
+            kind: "error",
+          });
+          return null;
+        }),
+    { loadingValue: null },
+  );
+
+  const inSession = (a: ListedArtifact) =>
+    props.chatId ? a.source.chat === props.chatId : !!props.sessionId && a.source.session === props.sessionId;
+  const fromSession = () => stored().filter(inSession);
+  const inLibrary = () => stored().filter((a) => !inSession(a) && sameScope(a.scope, props.library));
+  const orphaned = () => {
+    const k = known();
+    if (!k || props.library.kind !== "home") return [];
+    return stored().filter((a) => !inSession(a) && scopeGone(a.scope, k));
+  };
 
   let unlisten: UnlistenFn | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,7 +172,121 @@ export default function ArtifactsPanel(props: { chatId: string; root: string; ac
     clearTimeout(timer);
   });
 
-  const total = () => list().made.length + list().added.length;
+  const total = () =>
+    list().made.length + list().added.length + fromSession().length + inLibrary().length + orphaned().length;
+
+  const shownId = () => {
+    const t = props.activePath ? parseSyntheticId(props.activePath) : null;
+    return t?.kind === "artifact" ? parseArtifactArg(t.arg).id : null;
+  };
+  const openArtifact = (id: string, version: ArtifactVersion) =>
+    emitWith<OpenInEditor>(OPEN_IN_EDITOR, { path: syntheticId("artifact", props.root, artifactArg(id, version)) });
+  const failed = (what: string, e: unknown) =>
+    emitWith<ToastEvent>(TOAST, { message: `The artifact could not be ${what}: ${String(e)}`, kind: "error" });
+
+  async function rename(a: ListedArtifact) {
+    const title = (await props.askText("Rename artifact", a.title))?.trim();
+    if (!title || title === a.title) return;
+    try {
+      await invoke("artifact_rename", { id: a.id, title });
+      noteArtifactRenamed(a.id, title);
+      refresh(stored);
+    } catch (e) {
+      failed("renamed", e);
+    }
+  }
+
+  async function remove(a: ListedArtifact) {
+    const n = a.versions.length;
+    const ok = await props.askConfirm({
+      title: `Delete "${a.title}"?`,
+      message: `${n === 1 ? "Its one version is" : `All ${n} versions are`} deleted from Tori, and an open tab of it stops showing.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await invoke("artifact_delete", { id: a.id });
+      refresh(stored);
+    } catch (e) {
+      failed("deleted", e);
+    }
+  }
+
+  const menu = (a: ListedArtifact): MenuItem[] => [
+    { heading: "Versions" },
+    ...[...a.versions].reverse().map((v) => ({
+      label: versionLabel(v),
+      hint: v.prompt ?? undefined,
+      onClick: () => openArtifact(a.id, v.n),
+    })),
+    { separator: true },
+    { label: "Rename", onClick: () => void rename(a) },
+    { label: "Delete", danger: true, onClick: () => void remove(a) },
+  ];
+
+  const sourceLine = (a: ListedArtifact) => {
+    const { chat, session, agent, model, branch } = a.source;
+    const snapshot = [agent, model, branch].filter(Boolean).join(SEP) || "An agent";
+    if (a.live === null) return <span class={styles.source}>{snapshot}</span>;
+    if (!a.live) return <span class={styles.source}>{snapshot}, source deleted</span>;
+    const label = () => (chat ? `From ${chatById(chat)?.name ?? "a chat"}` : `From ${snapshot}`);
+    const target: NavTarget = chat
+      ? { chat }
+      : { session: session ?? undefined, folder: a.scope.kind === "project" ? a.scope.path : undefined };
+    return (
+      <button
+        type="button"
+        class={[styles.source, styles.sourceLink]}
+        onClick={() => emitWith<NavTarget>(NAVIGATE, target)}
+      >
+        {label()}
+      </button>
+    );
+  };
+
+  const storedRow = (a: ListedArtifact, withSource: boolean) => {
+    const updated = () => a.versions[a.versions.length - 1]?.at ?? a.created;
+    const n = a.versions.length;
+    return (
+      <li class={styles.item}>
+        <div class={styles.line}>
+          <button
+            type="button"
+            class={[styles.row, { [styles.sel]: shownId() === a.id }]}
+            aria-current={shownId() === a.id ? "true" : undefined}
+            data-artifact-id={a.id}
+            onClick={() => openArtifact(a.id, "newest")}
+          >
+            <span class={styles.iconBox}>
+              <Icon icon={a.kind === "html" ? FileCode : FileText} />
+            </span>
+            <span class={styles.text}>
+              <span class={styles.name}>{a.title}</span>
+              <span class={styles.meta}>
+                {a.kind === "html" ? "HTML" : "Markdown"}
+                {SEP}
+                {n === 1 ? "1 version" : `${n} versions`}
+                {SEP}
+                {chatTime(updated(), Date.now())}
+              </span>
+            </span>
+          </button>
+          <Dropdown
+            as="button"
+            type="button"
+            class={styles.more}
+            aria-label={`${a.title} actions`}
+            placement="corner"
+            items={menu(a)}
+          >
+            <Icon icon={Ellipsis} />
+          </Dropdown>
+        </div>
+        {withSource ? sourceLine(a) : null}
+      </li>
+    );
+  };
 
   const row = (a: Artifact) => {
     const kind = artifactKind(a.name);
@@ -103,12 +319,18 @@ export default function ArtifactsPanel(props: { chatId: string; root: string; ac
     );
   };
 
-  const group = (label: string, items: () => Artifact[], open: () => boolean, toggle: () => void) => (
+  const group = <T,>(
+    label: () => string,
+    items: () => T[],
+    open: () => boolean,
+    toggle: () => void,
+    each: (item: T) => JSX.Element,
+  ) => (
     <Show when={items().length > 0}>
-      <GroupHead label={label} count={String(items().length)} open={open()} onToggle={toggle} />
+      <GroupHead label={label()} count={String(items().length)} open={open()} onToggle={toggle} />
       <Show when={open()}>
-        <ul class={styles.list} aria-label={label}>
-          <For each={items()}>{row}</For>
+        <ul class={styles.list} aria-label={label()}>
+          <For each={items()}>{each}</For>
         </ul>
       </Show>
     </Show>
@@ -141,22 +363,49 @@ export default function ArtifactsPanel(props: { chatId: string; root: string; ac
                 <Icon icon={File} />
               </span>
               <p class={styles.emptyTitle}>Nothing here yet</p>
-              <p class={styles.emptyText}>Files this chat writes, and files you drop into it, show up here.</p>
+              <p class={styles.emptyText}>
+                {props.chatId
+                  ? "Files this chat writes, and files you drop into it, show up here."
+                  : "Artifacts an agent makes for this project show up here."}
+              </p>
             </div>
           }
         >
           <div class={styles.scroll}>
             {group(
-              "Made in this chat",
+              () => (props.chatId ? "This chat" : "This session"),
+              fromSession,
+              sessionOpen,
+              () => setSessionOpen((v) => !v),
+              (a) => storedRow(a, false),
+            )}
+            {group(
+              () => "Made in this chat",
               () => list().made,
               madeOpen,
               () => setMadeOpen((v) => !v),
+              row,
             )}
             {group(
-              "Added by you",
+              () => "Added by you",
               () => list().added,
               addedOpen,
               () => setAddedOpen((v) => !v),
+              row,
+            )}
+            {group(
+              () => "Library",
+              inLibrary,
+              libraryOpen,
+              () => setLibraryOpen((v) => !v),
+              (a) => storedRow(a, true),
+            )}
+            {group(
+              () => "From removed spaces and projects",
+              orphaned,
+              orphansOpen,
+              () => setOrphansOpen((v) => !v),
+              (a) => storedRow(a, true),
             )}
           </div>
         </Show>

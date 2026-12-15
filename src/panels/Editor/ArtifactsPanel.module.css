@@ -153,3 +153,64 @@
   line-height: 1.5;
   color: var(--fg-muted);
 }
+
+.item {
+  display: flex;
+  flex-direction: column;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: calc(2px * var(--ui-scale));
+}
+
+.line .row {
+  flex: 1;
+  min-width: 0;
+}
+
+.more {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(24px * var(--ui-scale));
+  height: calc(24px * var(--ui-scale));
+  border: none;
+  border-radius: var(--tori-radius-sm);
+  background: none;
+  color: var(--fg-subtle);
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--neutral-hover);
+  color: var(--fg-default);
+}
+
+.more :global(svg) {
+  width: calc(14px * var(--ui-scale));
+  height: calc(14px * var(--ui-scale));
+}
+
+.source {
+  align-self: flex-start;
+  margin: 0 0 calc(4px * var(--ui-scale)) calc(46px * var(--ui-scale));
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--tori-text-xs);
+  color: var(--fg-subtle);
+  text-align: left;
+}
+
+.sourceLink {
+  color: var(--brand-default);
+  cursor: pointer;
+}
+
+.sourceLink:hover {
+  text-decoration: underline;
+}

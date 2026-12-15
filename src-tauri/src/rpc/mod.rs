@@ -442,6 +442,16 @@ pub fn sessions_changed() {
 }
 
 #[tauri::command(async)]
+pub fn artifact_rename(id: String, title: String) -> Result<(), String> {
+    daemon_request("artifact.rename", json!({ "id": id, "title": title })).map(drop)
+}
+
+#[tauri::command(async)]
+pub fn artifact_delete(id: String) -> Result<(), String> {
+    daemon_request("artifact.delete", json!({ "id": id })).map(drop)
+}
+
+#[tauri::command(async)]
 pub fn session_dots() -> Value {
     daemon_request("dots", json!({})).unwrap_or_else(|_| json!([]))
 }

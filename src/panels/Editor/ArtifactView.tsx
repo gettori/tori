@@ -2,21 +2,24 @@ import { Errored, Show, createDeferred } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 
 import MarkdownPreview from "./MarkdownPreview";
-import { writesHeard } from "./artifactStore";
+import { writesHeard, type ArtifactVersion } from "./artifactStore";
 import styles from "./ArtifactView.module.css";
 
 type Shown = { id: string; title: string; kind: "html" | "markdown"; version: number; path: string };
 
 /**
- * An artifact's newest version. HTML runs in a frame with no `allow-same-origin`:
+ * One version of an artifact. HTML runs in a frame with no `allow-same-origin`:
  * Tauri counts the `tori-artifact:` scheme as local, so the main frame's invoke
  * key is all that keeps the frame from IPC, and that flag would hand it over.
  */
-export default function ArtifactView(props: { id: string }) {
+export default function ArtifactView(props: { id: string; version: ArtifactVersion }) {
   const shown = createDeferred<Shown | undefined>(
     () => {
       writesHeard(props.id);
-      return invoke<Shown>("artifact_get", { id: props.id });
+      return invoke<Shown>("artifact_get", {
+        id: props.id,
+        version: props.version === "newest" ? null : props.version,
+      });
     },
     { loadingValue: undefined },
   );
