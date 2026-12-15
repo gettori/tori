@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { FileText, Folder, FolderGit2 } from "../Icon/icons";
 import styles from "./Dialogs.module.css";
 import Button from "../Button/Button";
+import Checkbox from "../Checkbox/Checkbox";
 import Dialog from "../Dialog/Dialog";
 import Icon from "../Icon/Icon";
 import MemberChip from "../MemberChip/MemberChip";
@@ -77,10 +78,12 @@ export default function ConfirmDeleteSpace(props: {
   /** The names of the space's chats, which go with it. */
   chats?: readonly string[];
   spaces?: SpaceTint[];
-  onConfirm: () => void;
+  artifacts?: number | null;
+  onConfirm: (dropArtifacts: boolean) => void;
   onCancel: () => void;
 }) {
   const [value, setValue] = createSignal("");
+  const [dropArtifacts, setDropArtifacts] = createSignal(false);
   const matches = () => value().toLowerCase() === props.spaceName.toLowerCase();
   let input: HTMLInputElement | undefined;
 
@@ -113,7 +116,7 @@ export default function ConfirmDeleteSpace(props: {
   function onKeyDown(e: KeyboardEvent) {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    if (matches()) props.onConfirm();
+    if (matches()) props.onConfirm(dropArtifacts());
   }
 
   return (
@@ -132,7 +135,7 @@ export default function ConfirmDeleteSpace(props: {
             <span class={styles.armHint}>Name must match to continue.</span>
           </Show>
           <Button onClick={() => props.onCancel()}>Cancel</Button>
-          <Button variant="danger" disabled={!matches()} onClick={() => props.onConfirm()}>
+          <Button variant="danger" disabled={!matches()} onClick={() => props.onConfirm(dropArtifacts())}>
             {props.confirmLabel ?? "Delete space"}
           </Button>
         </>
@@ -256,6 +259,29 @@ export default function ConfirmDeleteSpace(props: {
                 )}
               </For>
             </div>
+          </div>
+        </Show>
+
+        <Show when={props.artifacts === null}>
+          <div class={styles.spaceField}>
+            <div class={styles.spaceLabel}>Artifacts</div>
+            <div class={styles.rowNote}>Tori could not list them, so any made in this space stay in the Library.</div>
+          </div>
+        </Show>
+
+        <Show when={(props.artifacts ?? 0) > 0}>
+          <div class={styles.spaceField}>
+            <div class={styles.spaceLabel}>
+              Artifacts <span class={styles.repoGroupCount}>{props.artifacts}</span>
+            </div>
+            <div class={styles.rowNote}>
+              They stay in the Library under Home, with the prompts that made them, unless you delete them too.
+            </div>
+            <Checkbox
+              checked={dropArtifacts()}
+              onChange={setDropArtifacts}
+              label={props.artifacts === 1 ? "Delete its artifact too" : `Delete its ${props.artifacts} artifacts too`}
+            />
           </div>
         </Show>
 

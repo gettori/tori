@@ -35,6 +35,7 @@ const row = (id: string, chat: string, title: string, at: number) => ({
 
 const bridge = vi.hoisted(() => ({
   rows: [] as unknown[],
+  stored: [] as unknown[],
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
 }));
 
@@ -43,6 +44,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, args: Record<string, unknown>) => {
     bridge.calls.push({ cmd, args: args ?? {} });
     if (cmd === "get_config") return Promise.resolve(config);
+    if (cmd === "artifact_list") return Promise.resolve(bridge.stored);
     if (cmd === "list_topics") return Promise.resolve([]);
     if (cmd === "chats_root") return Promise.resolve(ROOT);
     if (cmd === "chat_new") return Promise.resolve({ id: "c9", folder: `${ROOT}/${args.space ?? ".home"}/c9` });
@@ -91,6 +93,7 @@ describe("Global's chats", () => {
     resetSessionStoreForTests();
     resetSessionActivityForTests();
     bridge.calls.length = 0;
+    bridge.stored = [];
     bridge.rows = [
       row("s1", "c1", "Plan a trip", 1_000),
       row("s2", "c2", "Draft a letter", 3_000),
@@ -191,8 +194,28 @@ describe("Global's chats", () => {
     await waitFor(() => expect(called("chat_delete")).toHaveLength(1));
     off();
     expect(called("delete_session").map((c) => c.args.path)).toEqual(["/t/s3.jsonl", "/t/s1.jsonl"]);
-    expect(called("chat_delete")[0].args).toEqual({ folder: `${ROOT}/.home/c1` });
+    expect(called("chat_delete")[0].args).toEqual({ folder: `${ROOT}/.home/c1`, dropArtifacts: false });
     expect(purged).toEqual([{ workspace: "chat:c1", roots: [] }]);
     expect(sel()).toBeNull();
+  });
+
+  it.each([
+    ["Delete chat", false],
+    ["Delete chat and artifacts", true],
+  ])("asks about the artifacts a chat made, and %s answers dropArtifacts %s", async (button, drop) => {
+    bridge.stored = [
+      { id: "a1", source: { chat: "c1" }, scope: { kind: "home" } },
+      { id: "a2", source: { chat: "c2" }, scope: { kind: "home" } },
+    ];
+    mount();
+    await waitFor(() => expect(chatRows()).toHaveLength(2));
+
+    fireEvent.contextMenu(chatRows()[1]);
+    pointerClick(await screen.findByRole("menuitem", { name: "Delete chat" }));
+    expect(await screen.findByText(/Its artifact stays in the Library, with the prompt that made it\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: button }));
+
+    await waitFor(() => expect(called("chat_delete")).toHaveLength(1));
+    expect(called("chat_delete")[0].args).toEqual({ folder: `${ROOT}/.home/c1`, dropArtifacts: drop });
   });
 });
