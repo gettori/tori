@@ -10,6 +10,10 @@ matching section here fails the release rather than publishing an empty one.
 Versions follow the `YY.MDD.patch` calver form with a stage suffix while
 unstable (`## 26.824.0-alpha`); tags carry a `v` prefix (`v26.824.0-alpha`).
 
+## 26.1216.0-beta
+
+- macOS 26.1216.0-beta ships; Android unchanged at 26.1206.0-beta; browser extension unchanged at 26.1126.0; push relay unchanged at 26.1030.0-beta.
+
 ## 26.1206.0-beta
 
 - A project with more than 20 branches now shows PR state for all of them. Before, the last ones in the list stayed in Working even after their PR was reviewed or merged.
