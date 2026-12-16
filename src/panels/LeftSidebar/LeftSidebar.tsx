@@ -24,6 +24,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { homeDir } from "@tauri-apps/api/path";
 import Dropdown from "../../components/Menu/Dropdown";
+import ReviewRequests from "./ReviewRequests";
 import type { MenuItem } from "../../components/Menu/rows";
 import PromptModal from "../../components/Dialogs/PromptModal";
 import PickerModal from "../../components/Dialogs/PickerModal";
@@ -238,7 +239,6 @@ import {
   ShieldAlert,
   ShieldOff,
   UserRound,
-  GitPullRequest,
   Play,
   Square,
 } from "../../components/Icon/icons";
@@ -1333,34 +1333,7 @@ export default function LeftSidebar(props: {
         (b) => unitStatus(p.path, b)?.pullRequest?.number ?? null,
       ),
     );
-    const items = (): MenuItem[] => [
-      { heading: "Review requested" },
-      ...pending().map((r) => ({
-        label: `${r.display} ${r.title}${r.author ? `, ${r.author}` : ""}`,
-        onClick: () => void openReview(p, Number(r.key)),
-      })),
-    ];
-    const label = () => `${pending().length} pull request${pending().length === 1 ? "" : "s"} waiting on your review`;
-    return (
-      <Show when={pending().length > 0}>
-        {/* The row toggles the project on click, which picking must not also do. */}
-        <span onClick={(e) => e.stopPropagation()}>
-          <Dropdown as="span" items={items()} placement="bottom-end" aria-label={`Review requests for ${p.name}`}>
-            <Tooltip
-              as="button"
-              type="button"
-              class={`${rows.rowGlyph} ${rows.reviewMark}`}
-              aria-label={`${p.name}: ${label()}`}
-              label={label()}
-              data-review-requests={pending().length}
-            >
-              <Icon icon={GitPullRequest} />
-              <Show when={pending().length > 1}>{pending().length}</Show>
-            </Tooltip>
-          </Dropdown>
-        </span>
-      </Show>
-    );
+    return <ReviewRequests projectName={p.name} pending={pending()} onOpen={(n) => openReview(p, n)} />;
   }
 
   // Reverse-lookup a session id to its (space, project, unit, session) tuple

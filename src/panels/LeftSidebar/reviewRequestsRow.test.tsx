@@ -167,7 +167,7 @@ describe("review requests on the project row", () => {
     pointerClick(mark);
     expect(screen.queryByRole("menuitem", { name: /#45/ })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: /#46/ })).toBeNull();
-    pointerClick(await screen.findByRole("menuitem", { name: "#47 pr 47, cy" }));
+    pointerClick(await screen.findByRole("menuitem", { name: /pr 47.*#47 by cy/ }));
 
     await waitFor(() =>
       expect(bridge.calls.find((c) => c.cmd === "create_review_worktree")?.args).toEqual({
