@@ -50,6 +50,23 @@ function spaceRule(name: string): Rule | null {
   return rows?.length ? { rows, space: name } : null;
 }
 
+/** The sentence a move of the project at `from` to `to` shows about its
+ *  agents, or null when nothing changes. A project's own rule moves with it,
+ *  so only one that follows a rule above it can change. */
+export function movedAgents(from: string, to: string, space: string): string | null {
+  if (projectRows(from).length) return null;
+  const listed = (rule: Rule | null) =>
+    rule
+      ? rule.rows
+          .map((r) => rowLabel(r.agent, r.profile))
+          .sort()
+          .join(", ")
+      : "any agent";
+  const before = listed(ruleAt(from));
+  const after = listed(ruleAt(to));
+  return before === after ? null : `Allowed agents change: ${before} now, ${after} in ${space}.`;
+}
+
 /** The rows the rule governing `folder` allows, or null when it has none. */
 export function allowedRows(folder: string | null | undefined): AgentRow[] | null {
   return ruleAt(folder)?.rows ?? null;
