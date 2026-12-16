@@ -30,7 +30,8 @@
   flex: 1;
   width: 100%;
   border: 0;
-  background: white;
+  /* A page with no background of its own draws on white, as in a browser. */
+  background: var(--tori-white);
 }
 
 .empty {
