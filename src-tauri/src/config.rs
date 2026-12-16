@@ -2151,6 +2151,9 @@ pub fn delete_space(app: AppHandle, path: String, drop_artifacts: bool) -> Resul
         crate::rpc::daemon_request("artifact.delete_from", serde_json::json!({ "space": name }))?;
     }
     std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Keyed by the path the sidebar sent, not the canonical `dir`: that is the
+    // spelling the rules were saved under.
+    crate::settings::forget_agent_rules_under(&path);
     if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
         crate::chats::delete_space_chats(name)?;
     }

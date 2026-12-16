@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import {
+  Bot,
   Copy,
   GitBranch,
   GitPullRequest,
@@ -29,6 +30,7 @@ import { spaceInitials } from "../../utils/names";
 import type { PrChildState } from "../../utils/prChildState";
 import { childrenOf, LANE_LABEL, PARENTS, sameLanes } from "../../utils/prLanes";
 import { spaceHueRgb } from "../../utils/spaceTint";
+import AllowedAgents from "../ProjectSettings/AllowedAgents";
 import { ProjectSearch, Row, Section } from "../ProjectSettings/Section";
 import own from "../ProjectSettings/ProjectSettingsDialog.module.css";
 import ModalShell from "../Settings/components/ModalShell";
@@ -48,15 +50,16 @@ import {
 } from "../Settings/settingsStore";
 import styles from "./SpaceSettingsDialog.module.css";
 
-type SpaceSection = "general" | "cards" | "lanes" | "branchLine";
+type SpaceSection = "general" | "cards" | "lanes" | "branchLine" | "agents";
 
-const SECTIONS: SpaceSection[] = ["general", "cards", "lanes", "branchLine"];
+const SECTIONS: SpaceSection[] = ["general", "cards", "lanes", "branchLine", "agents"];
 
 const SECTION_LABEL: Record<SpaceSection, string> = {
   general: "General",
   cards: "Cards",
   lanes: "PR lanes",
   branchLine: "Branch line",
+  agents: "Agents",
 };
 
 const SECTION_ICON: Record<SpaceSection, IconGlyph> = {
@@ -64,6 +67,7 @@ const SECTION_ICON: Record<SpaceSection, IconGlyph> = {
   cards: Palette,
   lanes: GitPullRequest,
   branchLine: GitBranch,
+  agents: Bot,
 };
 
 const CARD_COLOURS: SegmentedOption<CardColours>[] = [
@@ -94,12 +98,16 @@ export default function SpaceSettingsDialog(props: {
   let railEl!: HTMLDivElement;
   let searchEl: HTMLInputElement | undefined;
 
+  // Home has no folder to hang a rule on; it follows Settings > Agents.
+  const sections = () => (props.path ? SECTIONS : SECTIONS.filter((id) => id !== "agents"));
   const [section, setSection] = createSignal<SpaceSection>("general");
+  const [agentsDirty, setAgentsDirty] = createSignal(false);
+  const unsaved = (id: SpaceSection) => id === "agents" && agentsDirty();
   const [query, setQuery] = createSignal("");
   const q = () => query().trim().toLowerCase();
   const searching = () => q() !== "";
   const paneMatches: Partial<Record<SpaceSection, () => boolean>> = {};
-  const nothingMatched = () => searching() && SECTIONS.every((id) => !paneMatches[id]?.());
+  const nothingMatched = () => searching() && sections().every((id) => !paneMatches[id]?.());
   const openSection = (id: SpaceSection) => {
     setSection(id);
     setQuery("");
@@ -115,8 +123,8 @@ export default function SpaceSettingsDialog(props: {
   onCleanup(onWith(OPEN_SETTINGS, () => props.onClose()));
 
   function onRailKeyDown(e: KeyboardEvent) {
-    const n = SECTIONS.length;
-    const current = SECTIONS.indexOf(section());
+    const n = sections().length;
+    const current = sections().indexOf(section());
     const next =
       e.key === "ArrowDown" || e.key === "ArrowRight"
         ? (current + 1) % n
@@ -129,7 +137,7 @@ export default function SpaceSettingsDialog(props: {
               : current;
     if (next === current) return;
     e.preventDefault();
-    openSection(SECTIONS[next]);
+    openSection(sections()[next]);
     railEl.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
   }
 
@@ -252,7 +260,7 @@ export default function SpaceSettingsDialog(props: {
               aria-label="Space settings sections"
               onKeyDown={onRailKeyDown}
             >
-              <For each={SECTIONS}>
+              <For each={sections()}>
                 {(id) => {
                   const selected = () => !searching() && section() === id;
                   return (
@@ -263,11 +271,15 @@ export default function SpaceSettingsDialog(props: {
                       class={[s.railItem, { [s.railItemActive]: selected() }]}
                       aria-controls={selected() ? paneId(id) : undefined}
                       aria-selected={selected() ? "true" : "false"}
+                      aria-label={unsaved(id) ? `${SECTION_LABEL[id]}, unsaved changes` : undefined}
                       tabindex={section() === id ? 0 : -1}
                       onClick={() => openSection(id)}
                     >
                       <Icon icon={SECTION_ICON[id]} />
                       <span class={s.railLabel}>{SECTION_LABEL[id]}</span>
+                      <Show when={unsaved(id)}>
+                        <span class={`${s.dot} ${own.dotUnsaved}`} aria-hidden="true" />
+                      </Show>
                     </button>
                   );
                 }}
@@ -443,6 +455,15 @@ export default function SpaceSettingsDialog(props: {
               </Row>
             </Section>
           ))}
+          <Show when={props.path}>
+            {(path) =>
+              pane("agents", () => (
+                <Section heading="Allowed agents">
+                  <AllowedAgents path={path()} scope="space" onDirty={setAgentsDirty} />
+                </Section>
+              ))
+            }
+          </Show>
         </OverlayScroll>
       </div>
     </ModalShell>
