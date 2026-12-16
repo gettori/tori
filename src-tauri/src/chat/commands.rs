@@ -312,6 +312,13 @@ pub fn spawn_session(host: &ChatHost, req: SpawnRequest, emit: Emit) -> Result<S
         restart,
     } = req;
     let adapter = agents::find(&agent_id).ok_or_else(|| format!("unknown agent {agent_id}"))?;
+    super::pick::gate(resume, &cwd, &agent_id, profile.as_deref(), || {
+        (
+            crate::settings::get_settings(),
+            crate::health::now(),
+            super::pick::Places::now(),
+        )
+    })?;
     let side_of = match side_of {
         Some(parent) => Some(parent),
         None if resume => crate::side_chats::parent(&session_id)?,

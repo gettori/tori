@@ -737,6 +737,19 @@ fn spawn_past_ceiling(item: &str, ceiling: Option<super::office::Ceiling>) -> Re
     }
 }
 
+// Ahead of `spawn_session`'s own gate, so a worker for an autopilot item is
+// refused before anything is recorded, and the runner is told what to do.
+fn spawn_outside_rule(item: Option<&str>, refusal: Option<String>) -> Result<(), RpcError> {
+    match (refusal, item) {
+        (None, _) => Ok(()),
+        (Some(why), None) => Err(refused(why)),
+        (Some(why), Some(item)) => Err(refused(format!(
+            "{why}, so item {item} cannot start a worker there. Tell the user instead of starting a worker, \
+             and do not retry it on another agent"
+        ))),
+    }
+}
+
 fn must_exist(attach: &[String]) -> Result<(), RpcError> {
     match attach.iter().find(|path| !Path::new(path).is_file()) {
         Some(missing) => Err(RpcError::new(INVALID_PARAMS, format!("no file {missing}"))),
@@ -1421,6 +1434,13 @@ impl DaemonBackend {
             Principal::Session(Caller::Chat(id)) => self.chats.host.levers(id),
             _ => None,
         };
+        let firm = crate::chat::pick::Firm {
+            agent: params.agent.is_some() || contract.as_ref().is_some_and(|c| c.agent.is_some()),
+            account: params.account.is_some()
+                || contract.as_ref().is_some_and(|c| {
+                    c.account.is_some() && (c.agent.is_none() || params.agent.is_none() || c.agent == params.agent)
+                }),
+        };
         let given = Picks {
             agent: params.agent,
             account: params.account,
@@ -1443,7 +1463,18 @@ impl DaemonBackend {
             Principal::Session(Caller::Chat(spawner)) if background => Some(spawner.clone()),
             _ => None,
         };
-        let picked = crate::chat::pick::pick(&folder, agent.as_deref(), account.as_deref()).map_err(refused)?;
+        let picked = crate::chat::pick::pick(&folder, agent.as_deref(), account.as_deref(), firm).map_err(refused)?;
+        spawn_outside_rule(
+            params.item.as_deref(),
+            crate::chat::pick::refusal(
+                &crate::settings::get_settings(),
+                &crate::health::now(),
+                &crate::chat::pick::Places::now(),
+                &folder,
+                &picked.agent,
+                &picked.profile,
+            ),
+        )?;
         let first =
             crate::chat::pick::first_message(&picked.agent, params.prompt.as_deref(), &attach).map_err(refused)?;
         let reserved = match principal {
@@ -4393,6 +4424,16 @@ mod tests {
             "names what it spent and the setting that moves it: {}",
             over.message
         );
+    }
+
+    #[test]
+    fn a_worker_the_rule_refuses_tells_the_runner_to_stop() {
+        let why = || Some("Codex is not allowed in the design space".to_string());
+        let worker = spawn_outside_rule(Some("i1"), why()).unwrap_err().message;
+        assert!(worker.starts_with("Codex is not allowed in the design space, so item i1"));
+        assert!(worker.contains("Tell the user instead of starting a worker"));
+        assert_eq!(spawn_outside_rule(None, why()).unwrap_err().message, why().unwrap());
+        assert!(spawn_outside_rule(Some("i1"), None).is_ok());
     }
 
     #[test]
