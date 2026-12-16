@@ -1,4 +1,5 @@
 import { Show, createMemo } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import {
   GitMerge,
   GitMergeConflict,
@@ -235,14 +236,20 @@ export default function BranchLine(props: BranchLineProps) {
   const standing = (p: () => NonNullable<UnitStatus["pullRequest"]>) => (
     <>
       <Show when={shows("pr")}>
-        <span
-          class={`${styles.item} ${styles[numberClass()]}`}
+        <button
+          type="button"
+          class={`${styles.item} ${styles.prLink} ${styles[numberClass()]}`}
           data-pr-state={child()}
           data-pr-release={props.release ? p().baseRef : undefined}
+          aria-label={`Open pull request ${p().number}`}
+          onClick={(e: MouseEvent) => {
+            e.stopPropagation();
+            void invoke("plugin:opener|open_url", { url: p().url }).catch(() => {});
+          }}
         >
           <Icon icon={props.release ? GitPullRequestArrow : prIcon(state())} />
           {props.release ? `-> ${p().baseRef} #${p().number}` : `#${p().number}`}
-        </span>
+        </button>
       </Show>
 
       <Show when={shows("pr") && p().state === "open" && conflicts().length}>
@@ -319,11 +326,8 @@ export default function BranchLine(props: BranchLineProps) {
   return (
     <Show when={op() || drawn().size > 0}>
       {
-        // A span, not a button. The line reports; it is not a way in. The
-        // Pull Requests panel is reached from the command palette and from
-        // the editor's own right-panel tabs, so a control per branch row here
-        // would be a third door into one panel and a tab stop on every row of
-        // a list the keyboard cannot otherwise walk.
+        // A span, not a button: the line reports. Only the PR number is a
+        // way out, to the forge page, and never into the Pull Requests panel.
         <Tooltip<HTMLSpanElement>
           as="span"
           class={styles.line}

@@ -53,6 +53,18 @@
 /* One step under the 14px marks on the line above, and the same 13px as this
    line's own text, so a glyph and the number beside it are one object rather
    than a mark with a caption. */
+.prLink {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.prLink:hover {
+  text-decoration: underline;
+}
+
 .item :global(svg) {
   flex: none;
   width: calc(13px * var(--ui-scale));
