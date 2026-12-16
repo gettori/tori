@@ -6,6 +6,7 @@ import Checkbox from "../Checkbox/Checkbox";
 import Icon from "../Icon/Icon";
 import { LayoutCard, type Inspection } from "./AttachFolderDialog";
 import { moveBlockers } from "../../utils/moveProjects";
+import { movedAgents } from "../../utils/projectAgents";
 import { conversionRefusal, MOVE_WARNING, moveIntoSpace, type MoveOutcome } from "../../utils/moveIntoSpace";
 import { projectTrusted } from "../../utils/projectTrust";
 import { shortHome } from "../../utils/names";
@@ -72,6 +73,13 @@ export function createMoveForm(opts: {
     },
   );
 
+  const agents = () => {
+    const at = opts.path();
+    const space = opts.space();
+    const n = name().trim();
+    return at && space && n ? movedAgents(at, `${opts.base().replace(/\/+$/, "")}/${space}/${n}`, space) : null;
+  };
+
   const canMove = () =>
     !!opts.path() && !!opts.space() && !!found() && !!name().trim() && !check() && blockers().length === 0 && !busy();
 
@@ -95,7 +103,7 @@ export function createMoveForm(opts: {
     }
   }
 
-  return { found, name, setName, convert, setConvert, refusal, check, blockers, busy, error, canMove, submit };
+  return { found, name, setName, convert, setConvert, refusal, check, blockers, busy, error, agents, canMove, submit };
 }
 
 export function MoveFields(props: { form: MoveForm; path: string | null; home: string; onChange?: () => void }) {
@@ -170,6 +178,8 @@ export function MoveFields(props: { form: MoveForm; path: string | null; home: s
           {alerts().join(" ")}
         </div>
       </Show>
+
+      <Show when={props.form.agents()}>{(line) => <p class={styles.attachFine}>{line()}</p>}</Show>
 
       <p class={styles.attachFine}>{MOVE_WARNING}</p>
     </>
