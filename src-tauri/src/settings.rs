@@ -1837,6 +1837,28 @@ pub fn rekey_project(old: &str, new: &str) -> Result<(), String> {
     crate::attached_folder::rekey_file(&settings_path(), old, new)
 }
 
+/// Forget the agent rules and second opinion picks at or under a folder that
+/// is gone, so a space or project made again under that name starts with none.
+pub fn forget_agent_rules_under(folder: &str) {
+    let store = crate::exec::named_lock("settings");
+    let _store = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    forget_agent_rules_under_in(&settings_path(), folder);
+}
+
+fn forget_agent_rules_under_in(path: &Path, folder: &str) {
+    let folder = folder.trim_end_matches('/');
+    let kept = |key: &String| key != folder && !key.starts_with(&format!("{folder}/"));
+    let mut settings = load_from(path);
+    let before = settings.project_agents.len() + settings.second_opinion.len();
+    settings.project_agents.retain(|key, _| kept(key));
+    settings.second_opinion.retain(|key, _| kept(key));
+    // A failed write leaves keys for a folder that is gone, which match
+    // nothing until a folder of that name comes back.
+    if settings.project_agents.len() + settings.second_opinion.len() != before {
+        let _ = save_to(path, &settings);
+    }
+}
+
 fn keep_rust_owned(settings: &mut Settings, on_disk: Settings) {
     settings.forge.picks = on_disk.forge.picks;
     settings.autopilot.enabled = on_disk.autopilot.enabled;
@@ -2797,6 +2819,30 @@ mod tests {
             back.agent.paths.get("claude").map(String::as_str),
             Some("/builds/claude")
         );
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn deleting_a_space_forgets_its_rules_and_its_projects_but_no_neighbour() {
+        let p = tmp_file();
+        let row = |agent: &str| AgentRow {
+            agent: agent.into(),
+            profile: "default".into(),
+        };
+        let mut s = Settings::default();
+        for key in ["/base/design", "/base/design/web", "/base/designs", "/base/other/app"] {
+            s.project_agents.insert(key.into(), vec![row("claude")]);
+        }
+        s.second_opinion.insert("/base/design/web".into(), row("codex"));
+        s.second_opinion.insert("/base/other/app".into(), row("codex"));
+        save_to(&p, &s).unwrap();
+
+        forget_agent_rules_under_in(&p, "/base/design/");
+        let back = load_from(&p);
+        let mut rules: Vec<_> = back.project_agents.keys().map(String::as_str).collect();
+        rules.sort();
+        assert_eq!(rules, ["/base/designs", "/base/other/app"]);
+        assert_eq!(back.second_opinion.keys().collect::<Vec<_>>(), ["/base/other/app"]);
         let _ = std::fs::remove_file(&p);
     }
 

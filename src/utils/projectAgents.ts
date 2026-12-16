@@ -37,6 +37,13 @@ export function ruleAt(folder: string | null | undefined): Rule | null {
   return best && { rows: best.rows, space: spaceNamed(best.path) };
 }
 
+/** The rule of the space whose folder holds `path`, or null. What a project
+ *  there follows while it has no rule of its own. */
+export function spaceRuleOver(path: string): Rule | null {
+  const name = spaceNamed(path.slice(0, path.lastIndexOf("/")));
+  return name ? spaceRule(name) : null;
+}
+
 function spaceRule(name: string): Rule | null {
   const dir = spaceDir(name);
   const rows = dir ? settings.projectAgents?.[dir] : undefined;
