@@ -1,9 +1,11 @@
 // Rules match by path prefix, not through the discovered spaces: those arrive
-// after launch, and a rule must not lose that race. Every worktree Tori makes
-// inside a repo sits under the repo's path, so it shares the repo's rule.
+// after launch, and a rule must not lose that race. Only a chat's rule needs a
+// space's folder, and until the config lands the backend's own check holds it.
 import { findAdapter } from "./agents";
 import { agentHealthFor, asProfileId, namedProfiles, profileLabel } from "./agentHealth";
 import { isUnderPath } from "./pathScope";
+import { chatPlace, chatsRoot } from "./chats";
+import { spaceDir, spaceNamed } from "./spaceDirs";
 import { memberRoot, topicAtHome } from "./topics";
 import { saveSettings, settings, type AgentRow } from "../panels/Settings/settingsStore";
 
@@ -15,15 +17,35 @@ export function projectRows(projectPath: string): AgentRow[] {
   return settings.projectAgents?.[projectPath] ?? [];
 }
 
-/** The rows the project holding `folder` allows, or null when it has no rule.
- *  The deepest project wins, for a repo nested inside another. */
-export function allowedRows(folder: string | null | undefined): AgentRow[] | null {
+/** A rule and the space it comes from, null when a project set it. */
+export type Rule = { rows: AgentRow[]; space: string | null };
+
+/** The rule governing `folder`, or null when nothing limits it. The deepest
+ *  path wins, so a project's own rule replaces its space's. A chat or a Topic
+ *  with no member lives under Tori's own dir, so it answers to its space. */
+export function ruleAt(folder: string | null | undefined): Rule | null {
   if (!folder) return null;
+  const root = chatsRoot();
+  const chat = root ? chatPlace(folder, root) : null;
+  if (chat) return chat.space ? spaceRule(chat.space) : null;
+  const topic = topicAtHome(folder);
+  if (topic) return topic.space && !topic.members.some(memberRoot) ? spaceRule(topic.space) : null;
   let best: { path: string; rows: AgentRow[] } | null = null;
   for (const [path, rows] of Object.entries(settings.projectAgents ?? {})) {
     if (rows.length && isUnderPath(folder, path) && (!best || path.length > best.path.length)) best = { path, rows };
   }
-  return best?.rows ?? null;
+  return best && { rows: best.rows, space: spaceNamed(best.path) };
+}
+
+function spaceRule(name: string): Rule | null {
+  const dir = spaceDir(name);
+  const rows = dir ? settings.projectAgents?.[dir] : undefined;
+  return rows?.length ? { rows, space: name } : null;
+}
+
+/** The rows the rule governing `folder` allows, or null when it has none. */
+export function allowedRows(folder: string | null | undefined): AgentRow[] | null {
+  return ruleAt(folder)?.rows ?? null;
 }
 
 /** The account an agent with nothing to tell apart runs on, in the stored
@@ -39,8 +61,8 @@ export function rowLabel(agentId: string, profile: string): string {
   return account ? `${findAdapter(agentId).label} / ${account}` : findAdapter(agentId).label;
 }
 
-/** Why the project holding `folder` refuses `agentId` on `profile`, in the tab
- *  spelling, or null when it allows it or has no rule. */
+/** Why the rule governing `folder` refuses `agentId` on `profile`, in the tab
+ *  spelling, or null when it allows it or there is no rule. */
 export function agentRefusal(
   folder: string | null | undefined,
   agentId: string,
@@ -48,12 +70,11 @@ export function agentRefusal(
 ): string | null {
   // A Topic chat runs in the Topic's home and works in every member, so every
   // member's rule applies, and the refusal says which member refused.
-  const topic = topicAtHome(folder);
-  if (topic) {
-    const roots = topic.members.flatMap((m) => {
-      const root = memberRoot(m);
-      return root ? [{ name: m.displayName, refused: refusalAt(root, agentId, profile) }] : [];
-    });
+  const roots = (topicAtHome(folder)?.members ?? []).flatMap((m) => {
+    const root = memberRoot(m);
+    return root ? [{ name: m.displayName, refused: refusalAt(root, agentId, profile) }] : [];
+  });
+  if (roots.length) {
     const refused = roots.filter((r) => r.refused);
     if (!refused.length) return null;
     const allowed = roots.filter((r) => !r.refused);
@@ -62,7 +83,9 @@ export function agentRefusal(
     return allowed.length ? `${where}, only in ${allowed.map((r) => r.name).join(", ")}` : where;
   }
   const refused = refusalAt(folder, agentId, profile);
-  return refused && `${refused} is not allowed in this project`;
+  if (!refused) return null;
+  const space = ruleAt(folder)?.space;
+  return `${refused} is not allowed in ${space ? `the ${space} space` : "this project"}`;
 }
 
 /** The row `folder`'s project refuses, by name, or null when it allows it. */

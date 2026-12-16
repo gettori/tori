@@ -39,6 +39,7 @@ import InitGitDialog from "../../components/Dialogs/InitGitDialog";
 import ConvertLayoutDialog, { type ConversionPreview } from "../../components/Dialogs/ConvertLayoutDialog";
 import RestoreWorktreeDialog, { type Rescued } from "../../components/Dialogs/RestoreWorktreeDialog";
 import { moveWorkspaces } from "../../utils/moveWorkspace";
+import { setSpaceDirs } from "../../utils/spaceDirs";
 import { resumeMoves, unfinishedMoves, type PlannedMove } from "../../utils/moveProjects";
 import { unsavedUnder } from "../../utils/unsavedPaths";
 import AddBranchDialog, { type BranchPick, type IssueSourceProps } from "../../components/Dialogs/AddBranchDialog";
@@ -507,7 +508,9 @@ const LS_CONFIG = "tori.sidebar-config.v2";
 function loadCachedConfig(): ResolvedConfig | null {
   try {
     const cfg = JSON.parse(localStorage.getItem(LS_CONFIG) ?? "null");
-    return Array.isArray(cfg?.spaces) ? cfg : null;
+    if (!Array.isArray(cfg?.spaces)) return null;
+    setSpaceDirs(cfg.spaces);
+    return cfg;
   } catch {
     return null;
   }
@@ -1924,6 +1927,7 @@ export default function LeftSidebar(props: {
     try {
       const cfg = await invoke<ResolvedConfig>("get_config");
       if (mine !== configSeq) return;
+      setSpaceDirs(cfg.spaces);
       setConfig(cfg);
       try {
         localStorage.setItem(LS_CONFIG, JSON.stringify(cfg));

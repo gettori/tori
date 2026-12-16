@@ -9,13 +9,17 @@ import { describe, it, expect, vi, beforeEach } from "vite-plus/test";
 const bench = vi.hoisted(() => ({
   enabled: {} as Record<string, boolean>,
   defaultProfiles: {} as Record<string, string>,
+  projectAgents: {} as Record<string, { agent: string; profile: string }[]>,
   loaded: true,
   saved: [] as unknown[],
 }));
 
 vi.mock("../panels/Settings/settingsStore", () => ({
   get settings() {
-    return { agent: { enabled: bench.enabled, defaultProfiles: bench.defaultProfiles } };
+    return {
+      agent: { enabled: bench.enabled, defaultProfiles: bench.defaultProfiles },
+      projectAgents: bench.projectAgents,
+    };
   },
   settingsLoaded: () => bench.loaded,
   saveSettings: async (next: unknown) => {
@@ -78,6 +82,12 @@ vi.mock("./agents", async (orig) => {
   };
 });
 
+vi.mock("./chats", async (orig) => ({
+  ...(await orig<typeof import("./chats")>()),
+  chatsRoot: () => "/cfg/chats",
+}));
+
+const { setSpaceDirs } = await import("./spaceDirs");
 const {
   agentChosen,
   agentEnabled,
@@ -94,6 +104,7 @@ const {
 beforeEach(() => {
   bench.enabled = {};
   bench.defaultProfiles = {};
+  bench.projectAgents = {};
   bench.loaded = true;
   bench.saved = [];
   health.unswept.clear();
@@ -211,6 +222,14 @@ describe("which agent a new draft opens on", () => {
   // and a fallback would make the setting a suggestion.
   it("answers nothing when this install offers nothing", () => {
     expect(draftChatAgent("claude")).toBeNull();
+  });
+
+  it("opens a space chat on an agent its space allows", () => {
+    bench.enabled = { claude: true, codex: true };
+    bench.projectAgents = { "/base/design": [{ agent: "codex", profile: "default" }] };
+    setSpaceDirs([{ name: "design", path: "/base/design" }]);
+    expect(draftChatAgent("claude", "/cfg/chats/design/abc")).toBe("codex");
+    expect(draftChatAgent("claude", "/cfg/chats/.home/abc")).toBe("claude");
   });
 
   it("never offers a PTY-only adapter as a chat", () => {

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 
 use crate::accounts::DEFAULT_PROFILE_ID;
 use crate::agents::{AgentAdapter, ChatTransport};
@@ -61,6 +62,16 @@ fn is_under(folder: &str, path: &str) -> bool {
     folder == path || folder.starts_with(&format!("{path}/"))
 }
 
+// A chat lives under Tori's own dir, out of every prefix, so it answers to its
+// space's folder.
+pub(crate) fn rule_folder(folder: &str, chats: &Path, base: Option<&Path>) -> Option<String> {
+    match crate::chats::chat_at(chats, folder) {
+        Some((Some(space), _)) => base.map(|b| b.join(space).to_string_lossy().into_owned()),
+        Some((None, _)) => None,
+        None => Some(folder.to_string()),
+    }
+}
+
 fn allowed_rows<'a>(project_agents: &'a HashMap<String, Vec<AgentRow>>, folder: &str) -> Option<&'a [AgentRow]> {
     project_agents
         .iter()
@@ -121,7 +132,20 @@ fn draft_profile(
 pub fn pick(folder: &str, agent: Option<&str>, account: Option<&str>) -> Result<Picked, String> {
     let settings = crate::settings::get_settings();
     let health = crate::health::now();
-    pick_from(&settings, &health, &crate::agents::registry(), folder, agent, account)
+    let rule = rule_folder(
+        folder,
+        &crate::chats::root(),
+        crate::config::discovery_root().as_deref(),
+    );
+    pick_from(
+        &settings,
+        &health,
+        &crate::agents::registry(),
+        folder,
+        rule.as_deref(),
+        agent,
+        account,
+    )
 }
 
 fn pick_from(
@@ -129,11 +153,12 @@ fn pick_from(
     health: &[AgentHealth],
     registry: &[AgentAdapter],
     folder: &str,
+    rule: Option<&str>,
     agent: Option<&str>,
     account: Option<&str>,
 ) -> Result<Picked, String> {
     let prefs = settings.chat.get(folder).cloned().unwrap_or_default();
-    let rows = allowed_rows(&settings.project_agents, folder);
+    let rows = rule.and_then(|rule| allowed_rows(&settings.project_agents, rule));
     let agent = match agent {
         Some(agent) => agent.to_string(),
         None => {
@@ -238,4 +263,49 @@ pub fn first_message(agent: &str, prompt: Option<&str>, attach: &[String]) -> Re
     }
     blocks.extend(refs);
     Ok(blocks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(agent: &str) -> AgentRow {
+        AgentRow {
+            agent: agent.into(),
+            profile: DEFAULT_PROFILE_ID.into(),
+        }
+    }
+
+    fn rows_at(rules: &HashMap<String, Vec<AgentRow>>, folder: &str) -> Option<Vec<String>> {
+        let rule = rule_folder(folder, Path::new("/cfg/chats"), Some(Path::new("/base")))?;
+        allowed_rows(rules, &rule).map(|rows| rows.iter().map(|r| r.agent.clone()).collect())
+    }
+
+    #[test]
+    fn a_project_inherits_its_space_until_it_has_its_own_rule() {
+        let mut rules = HashMap::new();
+        rules.insert("/base/design".to_string(), vec![row("claude")]);
+        rules.insert("/base/design/web".to_string(), vec![row("codex")]);
+        assert_eq!(
+            rows_at(&rules, "/base/design/app/src"),
+            Some(vec!["claude".to_string()])
+        );
+        assert_eq!(rows_at(&rules, "/base/design/web/src"), Some(vec!["codex".to_string()]));
+        assert_eq!(rows_at(&rules, "/base/other/app"), None);
+    }
+
+    #[test]
+    fn a_space_chat_answers_to_its_space_and_a_home_chat_to_none() {
+        let mut rules = HashMap::new();
+        rules.insert("/base/design".to_string(), vec![row("claude")]);
+        assert_eq!(
+            rows_at(&rules, "/cfg/chats/design/abc-1"),
+            Some(vec!["claude".to_string()])
+        );
+        assert_eq!(rows_at(&rules, "/cfg/chats/.home/abc-1"), None);
+        assert_eq!(
+            rule_folder("/cfg/chats/design/abc-1", Path::new("/cfg/chats"), None),
+            None
+        );
+    }
 }
