@@ -225,7 +225,7 @@ describe("ArtifactsPanel", () => {
         title: "Chart",
         versions: [
           { n: 1, at: 1, prompt: "make a chart of sales" },
-          { n: 2, at: 2, prompt: "make it blue" },
+          { n: 2, at: 2, prompt: "make it bigger" },
         ],
       }),
     ];
@@ -238,7 +238,7 @@ describe("ArtifactsPanel", () => {
     pointerClick(screen.getByLabelText("Chart actions"));
     await screen.findByRole("menu");
     expect(screen.getAllByRole("menuitem").map((r) => r.textContent)).toEqual([
-      "v2: make it blue",
+      "v2: make it bigger",
       "v1: make a chart of sales",
       "Rename",
       "Delete",

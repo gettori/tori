@@ -424,10 +424,9 @@ describe("a failing check reaching the session that owns the branch", () => {
   });
 });
 
-// The forge on a branch row reports and nothing more. It was briefly a way in
-// (the chip, then the second line), and both are gone: the Pull Requests panel
-// is reached from the command palette and from the editor's own right-panel
-// tabs, so a control per row would be a third door into one panel.
+// The forge on a branch row reports. The PR number is the one way out, to the
+// forge page: the Pull Requests panel is reached from the command palette and
+// the editor's right-panel tabs, so a door into it per row would be a third.
 describe("a branch row's forge state is not a control", () => {
   beforeEach(() => {
     resetSessionStoreForTests();
@@ -443,22 +442,20 @@ describe("a branch row's forge state is not a control", () => {
     localStorage.setItem("tori.expanded.v1", JSON.stringify(["p:work/gh"]));
   });
 
-  it("reports a pull request without offering anything to press", async () => {
-    render(() => <LeftSidebar selected={null} onSelect={() => {}} liveTabs={[]} />);
+  it("reports a pull request and offers only its number, which opens it on the forge", async () => {
+    const onSelect = vi.fn();
+    render(() => <LeftSidebar selected={null} onSelect={onSelect} liveTabs={[]} />);
 
-    // The row with a PR: the line is there, and it is not a button.
     const shipped = await row("shipped");
     await waitFor(() => expect(shipped.querySelector("[data-pr-line]")).toBeTruthy());
     expect(shipped.querySelector("button[data-pr-line]")).toBeNull();
 
-    // Nothing else in the row is tabbable either. A branch row is a div with
-    // an onClick and no keyboard path, so a lone focusable descendant would be
-    // a tab stop into a list the keyboard cannot otherwise walk - which is the
-    // whole reason a control here has to be a deliberate decision rather than
-    // something a status surface grows.
-    expect(shipped.querySelector("button")).toBeNull();
+    const buttons = [...shipped.querySelectorAll("button")];
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Open pull request 11"]);
+    buttons[0].click();
+    expect(bridge.calls.some((c) => c.cmd === "plugin:opener|open_url" && c.args.url === pull(11).url)).toBe(true);
+    expect(onSelect).not.toHaveBeenCalled();
 
-    // And the row without one draws no forge state at all.
     const fresh = await row("fresh");
     expect(fresh.querySelector("[data-pr-line]")).toBeNull();
     expect(fresh.querySelector("[data-forge-state]")).toBeNull();

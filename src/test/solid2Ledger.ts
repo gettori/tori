@@ -333,7 +333,7 @@ export const LEDGER: Partial<Record<IdiomClass, readonly LedgerEntry[]>> = {
       reason: "clears an action error on a topic reload; 2.0: createSignal(fn) keyed on the reload",
     },
     {
-      file: "src/panels/ProjectSettings/AgentsSection.tsx",
+      file: "src/panels/ProjectSettings/AllowedAgents.tsx",
       count: 1,
       reason: "discards an edit in progress when the stored list changes; 2.0: createEffect(compute, apply)",
     },

@@ -1,4 +1,4 @@
-import { Errored, For, Loading, Match, Show, Switch, createEffect, createMemo, createSignal, untrack } from "solid-js";
+import { Errored, For, Loading, Match, Show, Switch, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import Dialog from "../../components/Dialog/Dialog";
@@ -61,9 +61,8 @@ const OPEN_REF = {
   space: "Show space",
 } as const;
 
-/** What a dropped folder is: a checkout Tori tracks, or any other folder.
- *  `unknown` while the disk has not answered. */
-type Folder = { kind: "unit"; unit: ForgeUnit } | { kind: "dir" } | { kind: "unknown" };
+/** What a dropped folder is: a checkout Tori tracks, or any other folder. */
+type Folder = { kind: "unit"; unit: ForgeUnit } | { kind: "dir" };
 
 function Facts(props: { lines: readonly string[] }) {
   return (
@@ -101,12 +100,12 @@ export default function AttachmentPreview(props: {
     const f = fileRef();
     return f && f.startLine === null && !f.text && !/\.[^/.]+$/.test(f.path) ? f.path : null;
   };
-  const [dirs, setDirs] = createSignal<Record<string, boolean>>({});
-  createEffect(maybeFolder, (path) => {
-    if (!path || unitAt(path) || path in untrack(dirs)) return;
-    void (async () => invoke<boolean>("fs_is_dir", { path }))().then(
-      (ok) => setDirs((d) => ({ ...d, [path]: ok === true })),
-      () => setDirs((d) => ({ ...d, [path]: false })),
+  const isDir = createMemo((): boolean | Promise<boolean> => {
+    const path = maybeFolder();
+    if (!path || unitAt(path)) return false;
+    return invoke<boolean>("fs_is_dir", { path }).then(
+      (ok) => ok === true,
+      () => false,
     );
   });
   const folder = (): Folder | null => {
@@ -114,10 +113,7 @@ export default function AttachmentPreview(props: {
     if (!f) return null;
     const unit = unitAt(f.path);
     if (unit) return { kind: "unit", unit };
-    if (maybeFolder() === null) return null;
-    const dir = dirs()[f.path];
-    if (dir === undefined) return { kind: "unknown" };
-    return dir ? { kind: "dir" } : null;
+    return isDir() ? { kind: "dir" } : null;
   };
 
   const actions = (): JSX.Element => (
@@ -174,54 +170,58 @@ export default function AttachmentPreview(props: {
     </>
   );
 
+  // Whether a dropped path is a folder decides the actions and the description,
+  // so the dialog waits for the disk rather than redrawing its buttons.
   return (
-    <Dialog
-      open={props.block !== null}
-      title={tip()?.heading ?? ""}
-      // A file's facts head its viewer. Anything else has only facts, which
-      // the body shows, so saying them here as well would say them twice.
-      description={fileRef() && !folder() ? tip()?.lines?.join(", ") : undefined}
-      size="wide"
-      onClose={() => props.onClose()}
-      actions={actions()}
-    >
-      <Show when={props.block}>
-        {(block) => (
-          <Switch fallback={<Facts lines={factsOf(block())} />}>
-            <Match when={props.missing && fileRef()}>
-              {(f) => (
-                <p class={styles.previewNote}>
-                  No file at {f().path} any more. It was moved or deleted after it was attached.
-                </p>
-              )}
-            </Match>
-            {/* Fitted to the dialog rather than the editor's full size viewer,
-                which scrolls a screenshot at its natural size. Open in editor
-                is the way to that. */}
-            <Match when={block().type === "image" || kind() === "image" ? block() : null}>
-              {(b) => (
-                <img
-                  class={styles.previewImage}
-                  src={thumbSrc(b()) ?? convertFileSrc(fileRef()!.path)}
-                  alt={tip()?.heading ?? "Image"}
-                />
-              )}
-            </Match>
-            <Match when={kind() === "pdf" ? fileRef() : null}>
-              {(f) => (
-                <div class={styles.previewFrame}>
-                  <PdfView
-                    path={f().path}
-                    goto={f().startLine === null ? null : { path: f().path, line: f().startLine!, nonce: 1 }}
+    <Loading>
+      <Dialog
+        open={props.block !== null}
+        title={tip()?.heading ?? ""}
+        // A file's facts head its viewer. Anything else has only facts, which
+        // the body shows, so saying them here as well would say them twice.
+        description={fileRef() && !folder() ? tip()?.lines?.join(", ") : undefined}
+        size="wide"
+        onClose={() => props.onClose()}
+        actions={actions()}
+      >
+        <Show when={props.block}>
+          {(block) => (
+            <Switch fallback={<Facts lines={factsOf(block())} />}>
+              <Match when={props.missing && fileRef()}>
+                {(f) => (
+                  <p class={styles.previewNote}>
+                    No file at {f().path} any more. It was moved or deleted after it was attached.
+                  </p>
+                )}
+              </Match>
+              {/* Fitted to the dialog rather than the editor's full size viewer,
+                  which scrolls a screenshot at its natural size. Open in editor
+                  is the way to that. */}
+              <Match when={block().type === "image" || kind() === "image" ? block() : null}>
+                {(b) => (
+                  <img
+                    class={styles.previewImage}
+                    src={thumbSrc(b()) ?? convertFileSrc(fileRef()!.path)}
+                    alt={tip()?.heading ?? "Image"}
                   />
-                </div>
-              )}
-            </Match>
-            <Match when={!folder() && fileRef()}>{(f) => <FileText block={f()} />}</Match>
-            <Match when={textOf(block())}>{(text) => <p class={styles.previewProse}>{text()}</p>}</Match>
-          </Switch>
-        )}
-      </Show>
-    </Dialog>
+                )}
+              </Match>
+              <Match when={kind() === "pdf" ? fileRef() : null}>
+                {(f) => (
+                  <div class={styles.previewFrame}>
+                    <PdfView
+                      path={f().path}
+                      goto={f().startLine === null ? null : { path: f().path, line: f().startLine!, nonce: 1 }}
+                    />
+                  </div>
+                )}
+              </Match>
+              <Match when={!folder() && fileRef()}>{(f) => <FileText block={f()} />}</Match>
+              <Match when={textOf(block())}>{(text) => <p class={styles.previewProse}>{text()}</p>}</Match>
+            </Switch>
+          )}
+        </Show>
+      </Dialog>
+    </Loading>
   );
 }
