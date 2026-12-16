@@ -5,11 +5,11 @@ import Checkbox from "../../components/Checkbox/Checkbox";
 import SegmentedControl from "../../components/SegmentedControl/SegmentedControl";
 import Select from "../../components/Select/Select";
 import { enabledChatAgents } from "../../utils/agentEnabled";
-import { namedProfiles, profileLabel } from "../../utils/agentHealth";
+import { asTabProfile, namedProfiles, profileLabel } from "../../utils/agentHealth";
 import { findAdapter } from "../../utils/agents";
 import { emitWith, TOAST, type ToastEvent } from "../../utils/events";
 import { isUnderPath, sameCwd } from "../../utils/pathScope";
-import { projectRows, rowLabel, setProjectRows, soleProfile } from "../../utils/projectAgents";
+import { agentRefusal, projectRows, rowLabel, setProjectRows, soleProfile } from "../../utils/projectAgents";
 import { reviewerChoices, setStoredReviewer } from "../../utils/secondOpinion";
 import type { SpaceProject } from "../../utils/topicMembers";
 import { forgetChatPrefsUnder, settings, type AgentRow, type ChatPrefs } from "../Settings/settingsStore";
@@ -30,12 +30,14 @@ function SecondOpinionPick(props: { projectPath: string }) {
   const choices = createMemo<string[] | undefined>(() => reviewerChoices(), { loadingValue: undefined });
   const stored = () => settings.secondOpinion?.[props.projectPath] ?? null;
   const options = () => {
-    const rows = (choices() ?? []).flatMap((id) => {
-      const named = namedProfiles(id);
-      return named.length
-        ? named.map((p) => ({ agent: id, profile: p.id }))
-        : [{ agent: id, profile: soleProfile(id) }];
-    });
+    const rows = (choices() ?? [])
+      .flatMap((id) => {
+        const named = namedProfiles(id);
+        return named.length
+          ? named.map((p) => ({ agent: id, profile: p.id }))
+          : [{ agent: id, profile: soleProfile(id) }];
+      })
+      .filter((r) => !agentRefusal(props.projectPath, r.agent, asTabProfile(r.profile)));
     const s = stored();
     if (s && !rows.some((r) => rowKey(r) === rowKey(s))) rows.push(s);
     return [

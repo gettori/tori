@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::accounts::DEFAULT_PROFILE_ID;
 use crate::agents::{AgentAdapter, ChatTransport};
@@ -7,6 +7,7 @@ use crate::auth::SignIn;
 use crate::chat::model::ContentBlock;
 use crate::health::{AgentHealth, BinaryStatus};
 use crate::settings::{AgentRow, Settings};
+use crate::topics::{member_root, Topic};
 
 const MAX_ATTACHMENTS: usize = 10;
 
@@ -62,22 +63,147 @@ fn is_under(folder: &str, path: &str) -> bool {
     folder == path || folder.starts_with(&format!("{path}/"))
 }
 
-// A chat lives under Tori's own dir, out of every prefix, so it answers to its
-// space's folder.
-pub(crate) fn rule_folder(folder: &str, chats: &Path, base: Option<&Path>) -> Option<String> {
-    match crate::chats::chat_at(chats, folder) {
-        Some((Some(space), _)) => base.map(|b| b.join(space).to_string_lossy().into_owned()),
-        Some((None, _)) => None,
-        None => Some(folder.to_string()),
+pub struct Places {
+    pub chats: PathBuf,
+    pub base: Option<PathBuf>,
+    pub topics: Vec<Topic>,
+}
+
+impl Places {
+    pub fn now() -> Self {
+        Self {
+            chats: crate::chats::root(),
+            base: crate::config::discovery_root(),
+            topics: crate::topics::recorded(&crate::topics::Store::default_location()),
+        }
+    }
+
+    fn topic_at(&self, folder: &str) -> Option<&Topic> {
+        self.topics.iter().find(|t| t.home.as_deref() == Some(folder))
+    }
+
+    // A chat, or a Topic with no member, lives under Tori's own dir, out of
+    // every prefix, so it answers to its space's folder.
+    fn rule_folder(&self, folder: &str) -> Option<String> {
+        let space = |name: &str| self.base.as_ref().map(|b| b.join(name).to_string_lossy().into_owned());
+        if let Some((chat_space, _)) = crate::chats::chat_at(&self.chats, folder) {
+            return chat_space.as_deref().and_then(space);
+        }
+        match self.topic_at(folder) {
+            Some(topic) if !topic.members.iter().any(|m| member_root(m).is_some()) => {
+                topic.space.as_deref().and_then(space)
+            }
+            Some(_) => None,
+            None => Some(folder.to_string()),
+        }
+    }
+
+    fn space_named(&self, key: &str) -> Option<String> {
+        let key = Path::new(key);
+        (key.parent() == self.base.as_deref()).then(|| key.file_name()?.to_str().map(str::to_string))?
     }
 }
 
-fn allowed_rows<'a>(project_agents: &'a HashMap<String, Vec<AgentRow>>, folder: &str) -> Option<&'a [AgentRow]> {
+#[derive(Clone, Copy, Default)]
+pub struct Firm {
+    pub agent: bool,
+    pub account: bool,
+}
+
+fn allowed_rows<'a>(
+    project_agents: &'a HashMap<String, Vec<AgentRow>>,
+    folder: &str,
+) -> Option<(&'a str, &'a [AgentRow])> {
     project_agents
         .iter()
         .filter(|(path, rows)| !rows.is_empty() && is_under(folder, path))
         .max_by_key(|(path, _)| path.len())
-        .map(|(_, rows)| rows.as_slice())
+        .map(|(path, rows)| (path.as_str(), rows.as_slice()))
+}
+
+// A palette pick on a one-account install carries the default whichever
+// account that is, so it is read as the account it would actually run on.
+fn row_profile(health: &[AgentHealth], agent: &str, profile: &str) -> String {
+    let named = health_of(health, agent).is_some_and(|h| h.profiles.len() > 1);
+    match profile == DEFAULT_PROFILE_ID && !named {
+        true => sole_profile(health, agent),
+        false => profile.to_string(),
+    }
+}
+
+fn row_label(health: &[AgentHealth], agent: &str, profile: &str) -> String {
+    let label = crate::agents::find(agent).map_or_else(|| agent.to_string(), |a| a.label.to_string());
+    let account = health_of(health, agent)
+        .filter(|h| h.profiles.len() > 1)
+        .and_then(|h| h.profiles.iter().find(|p| p.id == profile))
+        .map(|p| p.label.as_str())
+        .filter(|l| !l.is_empty());
+    account.map_or(label.clone(), |account| format!("{label} / {account}"))
+}
+
+fn refused_at(
+    settings: &Settings,
+    health: &[AgentHealth],
+    places: &Places,
+    folder: &str,
+    agent: &str,
+    profile: &str,
+) -> Option<(String, Option<String>)> {
+    let (key, rows) = allowed_rows(&settings.project_agents, &places.rule_folder(folder)?)?;
+    let id = row_profile(health, agent, profile);
+    if rows.iter().any(|r| r.agent == agent && r.profile == id) {
+        return None;
+    }
+    Some((row_label(health, agent, &id), places.space_named(key)))
+}
+
+// The same sentences the webview's `agentRefusal` says, so a refusal reads
+// alike whichever side caught it. `profile` is in the stored spelling.
+pub fn refusal(
+    settings: &Settings,
+    health: &[AgentHealth],
+    places: &Places,
+    folder: &str,
+    agent: &str,
+    profile: &str,
+) -> Option<String> {
+    let members: Vec<(&str, bool)> = places
+        .topic_at(folder)
+        .map(|t| t.members.iter())
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let root = member_root(m)?;
+            Some((
+                m.display_name.as_str(),
+                refused_at(settings, health, places, root, agent, profile).is_some(),
+            ))
+        })
+        .collect();
+    if !members.is_empty() {
+        let names = |refused: bool| {
+            members
+                .iter()
+                .filter(|m| m.1 == refused)
+                .map(|m| m.0)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let (refused, allowed) = (names(true), names(false));
+        if refused.is_empty() {
+            return None;
+        }
+        let label = row_label(health, agent, &row_profile(health, agent, profile));
+        let at = format!("{label} is not allowed in {refused}");
+        return Some(if allowed.is_empty() {
+            at
+        } else {
+            format!("{at}, only in {allowed}")
+        });
+    }
+    let (label, space) = refused_at(settings, health, places, folder, agent, profile)?;
+    let place = space.map_or_else(|| "this project".to_string(), |name| format!("the {name} space"));
+    Some(format!("{label} is not allowed in {place}"))
 }
 
 // An account a setting names, while it still exists.
@@ -129,22 +255,35 @@ fn draft_profile(
     kept.unwrap_or_else(|| allowed[0].profile.clone())
 }
 
-pub fn pick(folder: &str, agent: Option<&str>, account: Option<&str>) -> Result<Picked, String> {
+// A resume is one the rule let in when it started, and refusing it would
+// strand its history, so it skips the check and the reads it needs.
+pub fn gate(
+    resume: bool,
+    cwd: &str,
+    agent: &str,
+    profile: Option<&str>,
+    load: impl FnOnce() -> (Settings, Vec<AgentHealth>, Places),
+) -> Result<(), String> {
+    if resume {
+        return Ok(());
+    }
+    let (settings, health, places) = load();
+    let profile = profile.unwrap_or(DEFAULT_PROFILE_ID);
+    refusal(&settings, &health, &places, cwd, agent, profile).map_or(Ok(()), Err)
+}
+
+pub fn pick(folder: &str, agent: Option<&str>, account: Option<&str>, firm: Firm) -> Result<Picked, String> {
     let settings = crate::settings::get_settings();
     let health = crate::health::now();
-    let rule = rule_folder(
-        folder,
-        &crate::chats::root(),
-        crate::config::discovery_root().as_deref(),
-    );
+    let places = Places::now();
     pick_from(
         &settings,
         &health,
         &crate::agents::registry(),
+        &places,
         folder,
-        rule.as_deref(),
-        agent,
-        account,
+        (agent, account),
+        firm,
     )
 }
 
@@ -152,13 +291,26 @@ fn pick_from(
     settings: &Settings,
     health: &[AgentHealth],
     registry: &[AgentAdapter],
+    places: &Places,
     folder: &str,
-    rule: Option<&str>,
-    agent: Option<&str>,
-    account: Option<&str>,
+    (agent, account): (Option<&str>, Option<&str>),
+    firm: Firm,
 ) -> Result<Picked, String> {
     let prefs = settings.chat.get(folder).cloned().unwrap_or_default();
-    let rows = rule.and_then(|rule| allowed_rows(&settings.project_agents, rule));
+    let rows = places
+        .rule_folder(folder)
+        .and_then(|rule| allowed_rows(&settings.project_agents, &rule))
+        .map(|(_, rows)| rows);
+    // An inherited pick is a preference: one the rule leaves out gives way to
+    // the rule's default instead of refusing a spawn nobody asked that of.
+    let fits = |agent: &str, account: Option<&str>| {
+        rows.is_none_or(|rows| {
+            rows.iter()
+                .any(|r| r.agent == agent && account.is_none_or(|a| r.profile == row_profile(health, agent, a)))
+        })
+    };
+    let agent = agent.filter(|a| firm.agent || fits(a, None));
+    let account = account.filter(|a| firm.account || agent.is_some_and(|agent| fits(agent, Some(a))));
     let agent = match agent {
         Some(agent) => agent.to_string(),
         None => {
@@ -268,44 +420,222 @@ pub fn first_message(agent: &str, prompt: Option<&str>, attach: &[String]) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::SignIn;
+    use crate::health::ProfileHealth;
+    use crate::topics::{Member, MemberState};
 
-    fn row(agent: &str) -> AgentRow {
+    fn row(agent: &str, profile: &str) -> AgentRow {
         AgentRow {
             agent: agent.into(),
-            profile: DEFAULT_PROFILE_ID.into(),
+            profile: profile.into(),
         }
     }
 
-    fn rows_at(rules: &HashMap<String, Vec<AgentRow>>, folder: &str) -> Option<Vec<String>> {
-        let rule = rule_folder(folder, Path::new("/cfg/chats"), Some(Path::new("/base")))?;
-        allowed_rows(rules, &rule).map(|rows| rows.iter().map(|r| r.agent.clone()).collect())
+    fn places(topics: Vec<Topic>) -> Places {
+        Places {
+            chats: "/cfg/chats".into(),
+            base: Some("/base".into()),
+            topics,
+        }
+    }
+
+    fn rules(pairs: &[(&str, &[(&str, &str)])]) -> Settings {
+        let mut settings = Settings::default();
+        for (path, rows) in pairs {
+            let rows = rows.iter().map(|(a, p)| row(a, p)).collect();
+            settings.project_agents.insert((*path).to_string(), rows);
+        }
+        settings
+    }
+
+    fn health(agent: &str, profiles: &[&str]) -> AgentHealth {
+        AgentHealth {
+            id: agent.into(),
+            label: agent.into(),
+            program: agent.into(),
+            status: BinaryStatus::VersionMatch,
+            sign_in: SignIn::default(),
+            account: None,
+            api_key_source: None,
+            chat_program_missing: None,
+            path: None,
+            path_probe_failure: None,
+            version: None,
+            verified_against: None,
+            sessions_dir: None,
+            sessions_dir_exists: false,
+            hooks: false,
+            needs_you: false,
+            override_path: None,
+            profiles: profiles
+                .iter()
+                .map(|p| ProfileHealth {
+                    id: (*p).into(),
+                    label: String::new(),
+                    sign_in: SignIn::SignedIn,
+                    account: None,
+                    api_key_source: None,
+                })
+                .collect(),
+        }
+    }
+
+    fn topic(id: &str, space: &str, members: &[&str]) -> Topic {
+        Topic {
+            id: id.into(),
+            name: id.into(),
+            branch: id.into(),
+            members: members
+                .iter()
+                .map(|repo| Member {
+                    repo_path: (*repo).into(),
+                    display_name: repo.rsplit('/').next().unwrap().into(),
+                    worktree_path: Some(format!("{repo}/wt")),
+                    state: MemberState::Present,
+                    ..serde_json::from_str(r#"{"repoPath":""}"#).unwrap()
+                })
+                .collect(),
+            created_at: 1,
+            space: Some(space.into()),
+            home: Some(format!("/cfg/topics/{id}")),
+            issue: None,
+        }
+    }
+
+    const DESIGN: &[(&str, &[(&str, &str)])] = &[
+        ("/base/design", &[("claude", "default")]),
+        ("/base/design/web", &[("codex", "default")]),
+    ];
+
+    fn refused(settings: &Settings, places: &Places, folder: &str, agent: &str) -> Option<String> {
+        refusal(settings, &[], places, folder, agent, DEFAULT_PROFILE_ID)
     }
 
     #[test]
     fn a_project_inherits_its_space_until_it_has_its_own_rule() {
-        let mut rules = HashMap::new();
-        rules.insert("/base/design".to_string(), vec![row("claude")]);
-        rules.insert("/base/design/web".to_string(), vec![row("codex")]);
-        assert_eq!(
-            rows_at(&rules, "/base/design/app/src"),
-            Some(vec!["claude".to_string()])
-        );
-        assert_eq!(rows_at(&rules, "/base/design/web/src"), Some(vec!["codex".to_string()]));
-        assert_eq!(rows_at(&rules, "/base/other/app"), None);
+        let (settings, places) = (rules(DESIGN), places(vec![]));
+        assert_eq!(refused(&settings, &places, "/base/design/app/src", "claude"), None);
+        assert!(refused(&settings, &places, "/base/design/app/src", "codex")
+            .unwrap()
+            .ends_with("not allowed in the design space"));
+        assert!(refused(&settings, &places, "/base/design/web", "claude")
+            .unwrap()
+            .ends_with("not allowed in this project"));
+        assert_eq!(refused(&settings, &places, "/base/other/app", "codex"), None);
     }
 
     #[test]
     fn a_space_chat_answers_to_its_space_and_a_home_chat_to_none() {
-        let mut rules = HashMap::new();
-        rules.insert("/base/design".to_string(), vec![row("claude")]);
+        let (settings, places) = (rules(DESIGN), places(vec![]));
+        assert!(refused(&settings, &places, "/cfg/chats/design/abc-1", "codex")
+            .unwrap()
+            .ends_with("the design space"));
+        assert_eq!(refused(&settings, &places, "/cfg/chats/design/abc-1", "claude"), None);
+        assert_eq!(refused(&settings, &places, "/cfg/chats/.home/abc-1", "codex"), None);
+        let no_base = Places { base: None, ..places };
+        assert_eq!(refused(&settings, &no_base, "/cfg/chats/design/abc-1", "codex"), None);
+    }
+
+    #[test]
+    fn a_topic_checks_every_member_and_a_memberless_one_its_space() {
+        let settings = rules(DESIGN);
+        let places = places(vec![
+            topic("y", "design", &["/base/design/app", "/base/design/web"]),
+            topic("z", "design", &[]),
+        ]);
+        assert!(refused(&settings, &places, "/cfg/topics/y", "codex")
+            .unwrap()
+            .ends_with("not allowed in app, only in web"));
+        assert!(refused(&settings, &places, "/cfg/topics/z", "codex")
+            .unwrap()
+            .ends_with("the design space"));
+    }
+
+    #[test]
+    fn a_default_pick_on_a_one_account_install_is_that_account() {
+        let settings = rules(&[("/base/design", &[("claude", "work")])]);
+        let one = [health("claude", &["work"])];
         assert_eq!(
-            rows_at(&rules, "/cfg/chats/design/abc-1"),
-            Some(vec!["claude".to_string()])
-        );
-        assert_eq!(rows_at(&rules, "/cfg/chats/.home/abc-1"), None);
-        assert_eq!(
-            rule_folder("/cfg/chats/design/abc-1", Path::new("/cfg/chats"), None),
+            refusal(
+                &settings,
+                &one,
+                &places(vec![]),
+                "/base/design/app",
+                "claude",
+                DEFAULT_PROFILE_ID
+            ),
             None
+        );
+        assert!(refusal(
+            &settings,
+            &[health("claude", &["default", "work"])],
+            &places(vec![]),
+            "/base/design/app",
+            "claude",
+            DEFAULT_PROFILE_ID
+        )
+        .is_some());
+    }
+
+    #[test]
+    fn the_gate_refuses_a_new_session_and_lets_a_resume_through() {
+        let at = "/base/design/app/.tori/worktrees/x";
+        let load = || {
+            (
+                rules(DESIGN),
+                vec![health("claude", &["default", "work"])],
+                places(vec![]),
+            )
+        };
+        assert!(gate(false, at, "codex", None, load)
+            .unwrap_err()
+            .ends_with("not allowed in the design space"));
+        assert!(
+            gate(false, at, "claude", Some("work"), load).is_err(),
+            "a given account the rule leaves out"
+        );
+        assert_eq!(gate(false, at, "claude", None, load), Ok(()));
+        assert_eq!(
+            gate(true, at, "codex", None, || unreachable!("a resume reads nothing")),
+            Ok(())
+        );
+    }
+
+    fn picked(settings: &Settings, agent: Option<&str>, account: Option<&str>, firm: Firm) -> Result<Picked, String> {
+        let rows = [health("claude", &["default"]), health("codex", &["default"])];
+        let mut settings = settings.clone();
+        settings.agent.enabled.insert("claude".into(), true);
+        settings.agent.enabled.insert("codex".into(), true);
+        pick_from(
+            &settings,
+            &rows,
+            &crate::agents::registry(),
+            &places(vec![]),
+            "/base/design/app",
+            (agent, account),
+            firm,
+        )
+    }
+
+    #[test]
+    fn an_inherited_pick_gives_way_and_a_given_one_stands_for_the_gate() {
+        let settings = rules(DESIGN);
+        let inherited = picked(&settings, Some("codex"), Some("default"), Firm::default()).unwrap();
+        assert_eq!(inherited.agent, "claude");
+        let given = Firm {
+            agent: true,
+            account: true,
+        };
+        assert_eq!(picked(&settings, Some("codex"), None, given).unwrap().agent, "codex");
+        assert_eq!(
+            picked(&settings, Some("claude"), None, Firm::default()).unwrap().agent,
+            "claude"
+        );
+        assert_eq!(
+            picked(&Settings::default(), Some("codex"), None, Firm::default())
+                .unwrap()
+                .agent,
+            "codex"
         );
     }
 }

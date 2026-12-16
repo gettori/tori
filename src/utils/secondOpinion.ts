@@ -10,7 +10,8 @@ import { findAdapter } from "./agents";
 import { emitWith, TOAST, type ToastEvent } from "./events";
 import type { HeldComment } from "./heldComments";
 import { isUnderPath } from "./pathScope";
-import { rowLabel, soleProfile } from "./projectAgents";
+import { agentRefusal, allowedRows, rowLabel, soleProfile } from "./projectAgents";
+import { asTabProfile } from "./agentHealth";
 import { reviewItems } from "./reviewInbox";
 import type { ReviewItem, SecondOpinion } from "./reviewSignals";
 import { sendTargetFor } from "./sendTarget";
@@ -80,18 +81,30 @@ export function setStoredReviewer(projectPath: string, row: AgentRow | null): Pr
   return saveSettings({ ...settings, secondOpinion: next });
 }
 
-/** Who reviews a session by `author` in `folder`, or why nobody can. */
+/** Who reviews a session by `author` in `folder`, or why nobody can. A rule
+ *  on `folder` limits reviewers the way it limits every other session. */
 export async function reviewerFor(folder: string, author: string): Promise<AgentRow | { reason: string }> {
   const choices = await reviewerChoices();
+  const refused = (r: AgentRow) => agentRefusal(folder, r.agent, asTabProfile(r.profile));
   const stored = storedReviewer(folder);
   if (stored) {
-    return choices.includes(stored.agent)
-      ? stored
-      : { reason: `${findAdapter(stored.agent).label} is set to give second opinions here, but it isn't available` };
+    if (!choices.includes(stored.agent))
+      return {
+        reason: `${findAdapter(stored.agent).label} is set to give second opinions here, but it isn't available`,
+      };
+    const why = refused(stored);
+    return why ? { reason: `${why}, so it can't give second opinions here` } : stored;
   }
-  const id = choices.find((c) => c !== author);
-  if (!id) return { reason: "No other agent with a read-only mode is enabled, so nobody can give a second opinion." };
-  return { agent: id, profile: soleProfile(id) };
+  const rows = allowedRows(folder);
+  const row = choices
+    .filter((id) => id !== author)
+    .map((id) => ({ agent: id, profile: rows?.find((r) => r.agent === id)?.profile ?? soleProfile(id) }))
+    .find((r) => !refused(r));
+  return (
+    row ?? {
+      reason: "No other agent with a read-only mode is enabled and allowed here, so nobody can give a second opinion.",
+    }
+  );
 }
 
 const toast = (message: string, kind: ToastEvent["kind"] = "error") => emitWith<ToastEvent>(TOAST, { message, kind });
