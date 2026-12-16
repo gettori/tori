@@ -12,6 +12,20 @@ unstable (`## 26.824.0-alpha`); tags carry a `v` prefix (`v26.824.0-alpha`).
 
 ## 26.1216.0-beta
 
+- Agents can make an HTML or Markdown artifact (a report, a chart, a page) with the new artifact MCP tools, and change it later. It opens in its own tab, and HTML runs in a sandbox that cannot reach your files.
+- The Artifacts panel lists the artifacts a chat made and a Library for the project, space or Home. From a row you can open it, pick an earlier version, rename or delete it, or jump to the chat that made it.
+- Deleting a chat or a space says how many artifacts it made and keeps them unless you choose to delete them too.
+- Space Settings has an Agents section: pick "Only selected" to limit which agents and accounts the space's chats and projects can use.
+- A project without its own "Only selected" follows its space, shown as "Same as space" in Project Settings. A project's own selection can still pick from every enabled agent.
+- An agent or account outside the rule is refused wherever a session starts, including sessions another agent starts over MCP, autopilot workers and second opinions.
+- Second opinion skips a reviewer the project or space does not allow, and says why when the saved reviewer is not allowed.
+- Moving a project to another space says when its allowed agents change.
+- Deleting a space forgets its agent rules and those of the projects under it.
+- Links and file paths in a sent prompt open the same way they do in a reply.
+- A project or worktree dropped into the composer shows a Show project or Show worktree button instead of an empty editor, and any other folder gets Show in Finder.
+- A new chat gets focus on the first try after a worktree's first chat.
+- The pull request number on a branch line in the sidebar opens the PR on the forge.
+- The review requests menu shows progress while a review worktree is created, and long PR titles wrap instead of scrolling the menu sideways.
 - macOS 26.1216.0-beta ships; Android unchanged at 26.1206.0-beta; browser extension unchanged at 26.1126.0; push relay unchanged at 26.1030.0-beta.
 
 ## 26.1206.0-beta
