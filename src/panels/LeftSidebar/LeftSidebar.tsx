@@ -45,7 +45,7 @@ import { unsavedUnder } from "../../utils/unsavedPaths";
 import AddBranchDialog, { type BranchPick, type IssueSourceProps } from "../../components/Dialogs/AddBranchDialog";
 import {
   errorText,
-  issueDraft,
+  issueDocument,
   type AssignedIssues,
   pendingReviews,
   unitIssueOf,
@@ -2690,10 +2690,12 @@ export default function LeftSidebar(props: {
     const unit = selectUnitIn(p, (u) =>
       mode === "worktree" ? samePath(u.folderPath, folder) : u.branch === pick.name,
     );
+    const issueDoc = issueDocument(issue);
     emitWith<NewChatAt>(NEW_CHAT_AT, {
       folderPath: unit?.folderPath ?? folder,
       projectName: p.name,
-      prompt: issueDraft(issue),
+      prompt: issue.title,
+      ...(issueDoc ? { document: issueDoc } : {}),
       origin: { display: issue.display, url: issue.url },
     });
   }

@@ -21,6 +21,8 @@ import { overlapsOf, watchRadar } from "../../utils/radar";
 import TerminalView, { type PtyExit } from "./TerminalView";
 import ChatView from "../Chat/ChatView";
 import ChatDraft from "../Chat/ChatDraft";
+import { ATTACHMENT_NAME_HEADER } from "../Chat/composerAttachments";
+import { chatTier } from "../../utils/chatCapabilities";
 import { dropQueue } from "../Chat/queuePersist";
 import SideDrawer from "../Chat/SideDrawer";
 import sideStyles from "../Chat/SideDrawer.module.css";
@@ -173,6 +175,7 @@ import {
   draftFor,
   fileMentionBlocks,
   markAutoSend,
+  nextLabel,
   offerToComposer,
   relabelInto,
   routeFor,
@@ -1298,19 +1301,45 @@ export default function Terminal(props: {
     offNewSession = onWith<NewSession>(NEW_SESSION, (s) => {
       spawnSession(s.agent ?? "claude", s.folderPath, s.projectName, false);
     });
-    offNewChatAt = onWith<NewChatAt>(NEW_CHAT_AT, async ({ folderPath, projectName, prompt, origin, attach }) => {
-      // A reused worktree folder can have stored tabs coming back, and the
-      // draft lands after them.
-      await Promise.all([stripReady(folderPath), fileStripReady(folderPath)]);
-      const agent = draftAgent(folderPath, folderPath);
-      if (!agent) return;
-      const id = openChatDraft(folderPath, folderPath, projectName, agent, draftProfile(folderPath, folderPath, agent));
-      const chips = (attach ?? []).flatMap((path, i) => fileMentionBlocks(path, `[Image ${i + 1}]`));
-      const offered = relabelInto(id, prompt, chips);
-      setDraft(id, offered.text);
-      offerToComposer(id, offered.blocks);
-      if (origin) setDraftOrigin(id, origin);
-    });
+    offNewChatAt = onWith<NewChatAt>(
+      NEW_CHAT_AT,
+      async ({ folderPath, projectName, prompt, origin, attach, document: doc }) => {
+        // A reused worktree folder can have stored tabs coming back, and the
+        // draft lands after them.
+        await Promise.all([stripReady(folderPath), fileStripReady(folderPath)]);
+        const agent = draftAgent(folderPath, folderPath);
+        if (!agent) return;
+        const id = openChatDraft(
+          folderPath,
+          folderPath,
+          projectName,
+          agent,
+          draftProfile(folderPath, folderPath, agent),
+        );
+        const chips = (attach ?? []).flatMap((path, i) => fileMentionBlocks(path, `[Image ${i + 1}]`));
+        const offered = relabelInto(id, prompt, chips);
+        setDraft(id, offered.text);
+        offerToComposer(id, offered.blocks);
+        if (origin) setDraftOrigin(id, origin);
+        if (doc) await offerDocument(id, agent, doc);
+      },
+    );
+    // A tier with no file uploads, or a store that fails, gets the text inline
+    // rather than losing it.
+    async function offerDocument(id: string, agent: string, doc: { name: string; text: string }) {
+      const inline = () => setDraft(id, `${draftFor(id)}\n\n${doc.text}`.trimStart());
+      if (!chatTier(findAdapter(agent).chat?.transport).attachmentUploads.includes("file")) return inline();
+      try {
+        const path = await invoke<string>("store_attachment", new TextEncoder().encode(doc.text), {
+          headers: { [ATTACHMENT_NAME_HEADER]: encodeURIComponent(doc.name) },
+        });
+        const label = nextLabel(id, "file");
+        offerToComposer(id, fileMentionBlocks(path, label));
+        setDraft(id, `${draftFor(id)}\n\n${label}`.trimStart());
+      } catch {
+        inline();
+      }
+    }
     offDraftIntoNew = onWith<DraftIntoNew>(DRAFT_INTO_NEW, ({ workspace, root, projectName, prompt }) => {
       void draftIntoEmpty(workspace, root, projectName, prompt);
     });

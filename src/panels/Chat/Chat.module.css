@@ -2352,8 +2352,12 @@ button.diffHunkHeader:hover {
   min-height: 0;
 }
 
+/* On the composer's measure and inset, so it starts where the input box does. */
 .draftOrigin {
-  padding: 0 var(--tori-space-5) var(--tori-space-3);
+  width: 100%;
+  max-width: var(--chat-measure);
+  margin-inline: auto;
+  padding: 0 calc(16px * var(--ui-scale));
   font-size: var(--tori-text-sm);
   color: var(--fg-muted);
 }

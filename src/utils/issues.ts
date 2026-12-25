@@ -57,6 +57,20 @@ export function issueDraft(issue: Issue): string {
   return body ? `${issue.title}\n\n${body}` : issue.title;
 }
 
+/** An issue's body as a Markdown file named after the issue, or null when it
+ *  has none. The title stays in the box, so it is not repeated here. */
+export function issueDocument(issue: Issue): { name: string; text: string } | null {
+  const body = issue.body.trim();
+  if (!body) return null;
+  return {
+    name: `${issue.display
+      .split("/")
+      .pop()!
+      .replace(/[^\w.-]+/g, "-")}.md`,
+    text: `${body}\n`,
+  };
+}
+
 /** The review requests no branch here covers yet: none is `pr-<n>`, and none
  *  carries pull request `n`. */
 export function pendingReviews(

@@ -713,6 +713,8 @@ export type NewChatAt = {
   origin?: DraftOrigin;
   // Offered as chips, labelled `[Image 1]` on in this order, as `prompt` names them.
   attach?: string[];
+  // Text too long to read in the box, stored and offered as a file chip after `prompt`.
+  document?: { name: string; text: string };
 };
 
 // Payload-carrying event: open a chat draft in a worktree, Topic or chat the
