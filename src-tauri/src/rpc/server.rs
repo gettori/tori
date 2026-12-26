@@ -118,6 +118,8 @@ pub struct RenameParams {
 pub struct CloseParams {
     /// The live chat session to end. It stays in the worktree's history.
     pub id: String,
+    /// From an Approve on an approval ask for this close; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -187,6 +189,8 @@ pub struct TopicRenameParams {
 pub struct TopicIdParams {
     /// The Topic's id.
     pub topic_id: String,
+    /// From an Approve on an approval ask for this delete; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -3056,6 +3060,7 @@ pub mod tests {
             let approval = Some(Approval {
                 project: Some("/p".into()),
                 submodule_path: None,
+                display_name: None,
                 draft: draft.clone(),
             });
             asks.create("s1".into(), "merge?".into(), vec![], approval, None, Some(item.into()))

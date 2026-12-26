@@ -138,6 +138,19 @@ describe("an approval card", () => {
     expect(container.textContent).not.toContain("undefined");
   });
 
+  it("names the Topic a delete would drop", () => {
+    render(() => (
+      <AskCard here="worker" ask={approvalAsk({ action: "topic.delete", topic_id: "t-1", display_name: "Billing" })} />
+    ));
+    expect(screen.getByText("Delete the Topic Billing")).toBeTruthy();
+    expect(screen.getByText("Its worktrees and branches stay")).toBeTruthy();
+  });
+
+  it("names the chat a close would end, falling back to its id", () => {
+    render(() => <AskCard here="worker" ask={approvalAsk({ action: "session.close", id: "s-9" })} />);
+    expect(screen.getByText("Close the chat s-9")).toBeTruthy();
+  });
+
   it("still answers with the option picked", async () => {
     render(() => (
       <AskCard

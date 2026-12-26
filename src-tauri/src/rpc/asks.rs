@@ -63,6 +63,8 @@ pub struct Hold {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
     pub draft: Draft,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
     pub asked_at: u64,
     pub answer: Option<String>,
 }
@@ -80,6 +82,7 @@ fn hold_of(held: &Held) -> Option<Hold> {
         options: held.ask.options.clone(),
         project: approval.project.clone(),
         draft: approval.draft.clone(),
+        display_name: approval.display_name.clone(),
         asked_at: held.asked_at,
         answer: held.answer.clone(),
     })
@@ -89,7 +92,8 @@ fn hold_of(held: &Held) -> Option<Hold> {
 // again; any other answer still stands and goes to the next wait.
 fn reloaded(hold: Hold) -> (String, Held) {
     let answer = hold.answer.filter(|a| a != APPROVE);
-    let approval = Approval::new(hold.project, hold.draft);
+    let mut approval = Approval::new(hold.project, hold.draft);
+    approval.display_name = hold.display_name;
     let ask = Ask {
         id: hold.ask,
         session: hold.session,
@@ -547,6 +551,7 @@ mod tests {
         let approval = || Approval {
             project: Some("/p".into()),
             submodule_path: None,
+            display_name: None,
             draft: Draft::PrMerge {
                 number: 7,
                 method: MergeMethod::Squash,

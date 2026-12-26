@@ -50,6 +50,7 @@ type FullHold = {
   question: string;
   options: string[];
   project?: string;
+  display_name?: string;
   draft: Omit<AskApproval, "project">;
   asked_at: number;
   answer: string | null;
@@ -143,7 +144,7 @@ const askOf = (hold: FullHold): SocketAsk => ({
   session: hold.session,
   question: hold.question,
   options: hold.options,
-  approval: { project: hold.project, ...hold.draft } as AskApproval,
+  approval: { project: hold.project, display_name: hold.display_name, ...hold.draft } as AskApproval,
   shown_in: hold.shown_in,
   item: hold.item,
 });

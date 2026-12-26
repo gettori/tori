@@ -883,6 +883,7 @@ mod tests {
         Some(approvals::Approval {
             project: Some("/p".into()),
             submodule_path: None,
+            display_name: None,
             draft,
         })
     }
