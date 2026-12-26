@@ -330,12 +330,12 @@ fn unit_folders(inspection: &Inspection) -> Vec<String> {
     folders
 }
 
-fn seed_trust_and_adopt(inspection: &Inspection) -> Vec<String> {
+fn seed_trust_and_adopt(inspection: &Inspection, trust: bool) -> Vec<String> {
     let folder = Path::new(&inspection.path);
     let mut failed = Vec::new();
     for unit in unit_folders(inspection) {
         let outside = !Path::new(&unit).starts_with(folder);
-        if unit == inspection.path || outside {
+        if trust && (unit == inspection.path || outside) {
             if let Err(e) = crate::trust::trust(&unit) {
                 failed.push(format!("{unit} is not trusted ({e})"));
             }
@@ -351,6 +351,12 @@ fn seed_trust_and_adopt(inspection: &Inspection) -> Vec<String> {
 /// it in a system dialog.
 #[tauri::command(async)]
 pub fn attach_folder(app: tauri::AppHandle, path: String, name: String) -> Result<Attached, String> {
+    attach_folder_in(&crate::ui::Ui::from(&app), path, name, true)
+}
+
+/// An agent's attach passes `trust: false`: nobody picked the folder in a
+/// dialog, so trusting it stays the person's call.
+pub fn attach_folder_in(ui: &crate::ui::Ui, path: String, name: String, trust: bool) -> Result<Attached, String> {
     let folder = clean(&path);
     let inspection = {
         let store = crate::exec::cross_process_store_lock("config")?;
@@ -362,8 +368,8 @@ pub fn attach_folder(app: tauri::AppHandle, path: String, name: String) -> Resul
         crate::config::write_attached_folder(&store, &inspection.path, Some(&name))?;
         inspection
     };
-    let failed = seed_trust_and_adopt(&inspection);
-    let _ = tauri::Emitter::emit(&app, "config://changed", ());
+    let failed = seed_trust_and_adopt(&inspection, trust);
+    ui.emit("config://changed", ());
     Ok(Attached {
         warning: (!failed.is_empty()).then(|| format!("Attached, but {}.", failed.join("; "))),
         path: inspection.path,
@@ -373,11 +379,15 @@ pub fn attach_folder(app: tauri::AppHandle, path: String, name: String) -> Resul
 /// Forget an attached folder. Nothing on disk changes, and its transcripts stay.
 #[tauri::command(async)]
 pub fn detach_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    detach_folder_in(&crate::ui::Ui::from(&app), path)
+}
+
+pub fn detach_folder_in(ui: &crate::ui::Ui, path: String) -> Result<(), String> {
     {
         let store = crate::exec::cross_process_store_lock("config")?;
         crate::config::remove_attached_folder(&store, &clean(&path).to_string_lossy())?;
     }
-    let _ = tauri::Emitter::emit(&app, "config://changed", ());
+    ui.emit("config://changed", ());
     Ok(())
 }
 
@@ -468,7 +478,7 @@ pub fn relocate_attached_folder(app: tauri::AppHandle, old: String, new: String)
         }
     }
     drop(store);
-    failed.extend(seed_trust_and_adopt(&inspection));
+    failed.extend(seed_trust_and_adopt(&inspection, true));
     let _ = tauri::Emitter::emit(&app, "config://changed", ());
     match failed.is_empty() {
         true => Ok(()),

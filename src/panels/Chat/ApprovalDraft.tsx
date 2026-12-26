@@ -14,6 +14,8 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
   const remove = () => (props.approval.action === "worktree.remove" ? props.approval : undefined);
   const topicDelete = () => (props.approval.action === "topic.delete" ? props.approval : undefined);
   const demote = () => (props.approval.action === "topic.member.demote" ? props.approval : undefined);
+  const removeProject = () => (props.approval.action === "project.remove" ? props.approval : undefined);
+  const deleteChat = () => (props.approval.action === "chat.delete" ? props.approval : undefined);
   const close = () => (props.approval.action === "session.close" ? props.approval : undefined);
   return (
     <div class={styles.askDraft}>
@@ -116,6 +118,24 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
               Remove the worktree of {demote().repo_path} in the Topic {demote().display_name ?? demote().topic_id}
             </strong>
             <span class={styles.askDraftMeta}>It stays in the Topic as a reference, and its branch stays</span>
+          </>
+        )}
+      </Show>
+      <Show when={removeProject()}>
+        {(project) => (
+          <>
+            <strong>Delete the project {project().path} from disk</strong>
+            <span class={styles.askDraftMeta}>Its worktrees and files go with it. This cannot be undone</span>
+          </>
+        )}
+      </Show>
+      <Show when={deleteChat()}>
+        {(chat) => (
+          <>
+            <strong>Delete the chat {chat().display_name ?? chat().folder}</strong>
+            <span class={styles.askDraftMeta}>
+              Its conversation and the files it made go. This cannot be undone. Its artifacts stay in the Library
+            </span>
           </>
         )}
       </Show>

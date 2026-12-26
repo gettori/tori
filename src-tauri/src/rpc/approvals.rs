@@ -98,6 +98,16 @@ pub enum Draft {
         /// The member's repository, as passed to topic.member.demote.
         repo_path: String,
     },
+    #[serde(rename = "project.remove")]
+    ProjectRemove {
+        /// The project's folder, as passed to project.remove.
+        path: String,
+    },
+    #[serde(rename = "chat.delete")]
+    ChatDelete {
+        /// The chat's folder, as passed to chat.delete.
+        folder: String,
+    },
     #[serde(rename = "session.close")]
     SessionClose {
         /// The live chat session's id, as passed to session.close.
@@ -117,6 +127,8 @@ impl Draft {
             Draft::WorktreeRemove { .. } => "worktree.remove",
             Draft::TopicDelete { .. } => "topic.delete",
             Draft::TopicDemote { .. } => "topic.member.demote",
+            Draft::ProjectRemove { .. } => "project.remove",
+            Draft::ChatDelete { .. } => "chat.delete",
             Draft::SessionClose { .. } => "session.close",
         }
     }
@@ -127,6 +139,8 @@ impl Draft {
             Draft::WorktreeRemove { .. }
                 | Draft::TopicDelete { .. }
                 | Draft::TopicDemote { .. }
+                | Draft::ProjectRemove { .. }
+                | Draft::ChatDelete { .. }
                 | Draft::SessionClose { .. }
         )
     }
@@ -141,6 +155,12 @@ impl Draft {
             Draft::TopicDemote { topic_id, repo_path } => Draft::TopicDemote {
                 topic_id,
                 repo_path: settled_path(&repo_path),
+            },
+            Draft::ProjectRemove { path } => Draft::ProjectRemove {
+                path: settled_path(&path),
+            },
+            Draft::ChatDelete { folder } => Draft::ChatDelete {
+                folder: settled_path(&folder),
             },
             other => other,
         }
@@ -168,6 +188,8 @@ impl Draft {
             Draft::TopicDemote { topic_id, repo_path } => {
                 format!("removing {repo_path}'s worktree in the Topic {topic_id}, keeping its branch")
             }
+            Draft::ProjectRemove { path } => format!("deleting the project folder {path} from disk"),
+            Draft::ChatDelete { folder } => format!("deleting the chat at {folder} and the files it made"),
             Draft::SessionClose { id } => format!("closing the chat {id}"),
         }
     }

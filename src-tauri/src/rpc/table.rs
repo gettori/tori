@@ -25,9 +25,11 @@ use super::server::{
 };
 use super::server::{
     ArtifactCreateParams, ArtifactEditParams, ArtifactReadParams, ArtifactUpdateParams, AttemptNewParams,
-    ChatCallParams, SpaceOrderParams, SpaceParams, TopicIdParams, TopicIssueParams, TopicMemberAddParams,
-    TopicMemberDemoteParams, TopicMemberMoveParams, TopicMemberOrderParams, TopicMemberParams,
-    TopicMemberRelocateParams, TopicMemberRenameParams, TopicNewParams, TopicRenameParams, TopicSpaceParams,
+    ChatCallParams, ChatDeleteParams, ChatNewParams, FolderAttachParams, FolderDetachParams, FolderNewParams,
+    ProjectIconSetParams, ProjectMoveParams, ProjectRemoveParams, SpaceOrderParams, SpaceParams, TopicIdParams,
+    TopicIssueParams, TopicMemberAddParams, TopicMemberDemoteParams, TopicMemberMoveParams, TopicMemberOrderParams,
+    TopicMemberParams, TopicMemberRelocateParams, TopicMemberRenameParams, TopicNewParams, TopicRenameParams,
+    TopicSpaceParams,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,6 +126,9 @@ const NOT_WORKERS_DEVICES_AND_BROWSER: &[CallerKind] = &[
 ];
 // What a phone's screens read and switch, kept off every agent's tool list.
 const SCREENS: &[CallerKind] = &[CallerKind::Local, CallerKind::Outside, CallerKind::Device];
+// An rm -rf with no undo: the Mac, or an agent the confirm gate makes ask first.
+// An outside shell and a phone would run it with nobody asked.
+const LOCAL_AND_AGENTS: &[CallerKind] = &[CallerKind::Local, CallerKind::Terminal, CallerKind::Chat];
 // A person's own say over a session's permissions: a phone is one, but anything
 // holding the file token is an outside shell.
 const LOCAL_AND_DEVICES: &[CallerKind] = &[CallerKind::Local, CallerKind::Device];
@@ -1223,6 +1228,100 @@ pub static METHODS: &[Method] = &[
         confirm: None,
         read_only: true,
         call: |b, _, v| b.project_icon(params(v)?),
+    },
+    Method {
+        name: "project.icon.set",
+        description: "Set a project's icon to a Lucide icon name or to a copy of an image file, or back to the automatic icon with neither.",
+        params: schema::<ProjectIconSetParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: false,
+        call: |b, _, v| b.project_icon_set(params(v)?),
+    },
+    Method {
+        name: "folder.new",
+        description: "Make an empty folder in a space. It lists as a plain folder project.",
+        params: schema::<FolderNewParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: false,
+        call: |b, _, v| b.folder_new(params(v)?),
+    },
+    Method {
+        name: "project.remove",
+        description: "Delete a project's folder from disk: a repository with its worktrees, or a plain folder. It cannot be undone. Refused while a session runs anywhere in it. It asks the person first: from a background session or a terminal tab, pass the approval_id of an approval ask (ask_create) whose draft is `{action: \"project.remove\", path}` with the same path.",
+        params: schema::<ProjectRemoveParams>,
+        callers: LOCAL_AND_AGENTS,
+        refusal: Some("deleting a project is the person's call, from the Mac"),
+        outward: false,
+        confirm: Some(|v| {
+            let p: ProjectRemoveParams = params(v)?;
+            Ok((Draft::ProjectRemove { path: p.path }, p.approval_id))
+        }),
+        read_only: false,
+        call: |b, _, v| b.project_remove(params(v)?),
+    },
+    Method {
+        name: "project.move",
+        description: "Move a project's folder into another space, as the sidebar's Move to does. Refused while a session runs in it.",
+        params: schema::<ProjectMoveParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: false,
+        call: |b, _, v| b.project_move(params(v)?),
+    },
+    Method {
+        name: "folder.attach",
+        description: "List a folder outside the base folder under Global. Unlike attaching from the app, it does not trust the folder; the person does that.",
+        params: schema::<FolderAttachParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: false,
+        call: |b, _, v| b.folder_attach(params(v)?),
+    },
+    Method {
+        name: "folder.detach",
+        description: "Stop listing an attached folder. Nothing on disk changes, and its transcripts stay.",
+        params: schema::<FolderDetachParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: false,
+        call: |b, _, v| b.folder_detach(params(v)?),
+    },
+    Method {
+        name: "chat.new",
+        description: "Make a folder chat, a folder Tori owns in a space, and answer its id and folder. Start a session in the folder with session_spawn; the chat lists once one has run there.",
+        params: schema::<ChatNewParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: false,
+        call: |b, _, v| b.chat_new(params(v)?),
+    },
+    Method {
+        name: "chat.delete",
+        description: "Delete a folder chat: its folder and the files it made. It cannot be undone, and its artifacts stay in the Library. Refused while a session runs in it. It asks the person first: from a background session or a terminal tab, pass the approval_id of an approval ask (ask_create) whose draft is `{action: \"chat.delete\", folder}` with the same folder.",
+        params: schema::<ChatDeleteParams>,
+        callers: LOCAL_AND_AGENTS,
+        refusal: Some("deleting a chat is the person's call, from the Mac"),
+        outward: false,
+        confirm: Some(|v| {
+            let p: ChatDeleteParams = params(v)?;
+            Ok((Draft::ChatDelete { folder: p.folder }, p.approval_id))
+        }),
+        read_only: false,
+        call: |b, _, v| b.chat_delete(params(v)?),
     },
     Method {
         name: "ports.list",

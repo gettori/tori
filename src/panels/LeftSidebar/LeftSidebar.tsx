@@ -38,7 +38,7 @@ import BranchRemoveDialog from "../../components/Dialogs/BranchRemoveDialog";
 import InitGitDialog from "../../components/Dialogs/InitGitDialog";
 import ConvertLayoutDialog, { type ConversionPreview } from "../../components/Dialogs/ConvertLayoutDialog";
 import RestoreWorktreeDialog, { type Rescued } from "../../components/Dialogs/RestoreWorktreeDialog";
-import { moveWorkspaces } from "../../utils/moveWorkspace";
+import { moveWorkspaces, type PathMove } from "../../utils/moveWorkspace";
 import { setSpaceDirs } from "../../utils/spaceDirs";
 import { resumeMoves, unfinishedMoves, type PlannedMove } from "../../utils/moveProjects";
 import { unsavedUnder } from "../../utils/unsavedPaths";
@@ -4046,6 +4046,7 @@ export default function LeftSidebar(props: {
   let unlistenNavOpen: UnlistenFn | undefined;
   let unlistenNavDraft: UnlistenFn | undefined;
   let unlistenNavPurge: UnlistenFn | undefined;
+  let unlistenNavMoved: UnlistenFn | undefined;
   let unlistenPrWatches: UnlistenFn | undefined;
   let unlistenFetchDone: UnlistenFn | undefined;
   let unlistenBaseChanged: UnlistenFn | undefined;
@@ -4095,10 +4096,13 @@ export default function LeftSidebar(props: {
       "nav://draft",
       (e) => void draftFromBrowser(e.payload),
     );
-    // A worktree the phone removes: its tabs close here first, as on a Remove worktree.
-    unlistenNavPurge = await listen<PurgeUnderPath>("nav://purge", (e) =>
-      emitWith<PurgeUnderPath>(PURGE_UNDER_PATH, e.payload),
-    );
+    // A folder the phone or an agent removes: its tabs close here first, as on a Remove worktree.
+    unlistenNavPurge = await listen<PurgeUnderPath>("nav://purge", (e) => {
+      emitWith<PurgeUnderPath>(PURGE_UNDER_PATH, e.payload);
+      dropSelectionUnder((f) => isUnderPath(f, e.payload.path));
+    });
+    // A project an agent moved into a space: its tabs follow, as on a Move to.
+    unlistenNavMoved = await listen<{ moves: PathMove[] }>("nav://moved", (e) => moveWorkspaces(e.payload.moves));
     // Window refocus re-probes so a dot clears promptly after e.g. a Ctrl+C
     // exit-to-shell that happened while the window was unfocused (its own
     // transcript write, if any, may already have been debounced away).
@@ -4174,6 +4178,7 @@ export default function LeftSidebar(props: {
     unlistenNavOpen?.();
     unlistenNavDraft?.();
     unlistenNavPurge?.();
+    unlistenNavMoved?.();
     unlistenFetchDone?.();
     unlistenBaseChanged?.();
     unlistenRadar?.();
