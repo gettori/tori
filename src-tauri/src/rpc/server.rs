@@ -127,6 +127,8 @@ pub struct WorktreeRemoveParams {
     pub project: String,
     /// The worktree's folder. Its branch is kept.
     pub folder: String,
+    /// From an Approve on an approval ask for this removal; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1175,6 +1177,13 @@ pub fn hold_resolve(asks: &super::asks::Asks, id: &str) -> Result<Value, RpcErro
 pub trait Backend: Send + Sync {
     fn watching_sessions(&self) {}
     fn kind(&self, principal: &Principal) -> CallerKind;
+    fn confirmed(
+        &self,
+        principal: &Principal,
+        draft: Draft,
+        approval_id: Option<&str>,
+        call: &mut dyn FnMut() -> Result<Value, RpcError>,
+    ) -> Result<Value, RpcError>;
     fn sessions_list(&self, params: ListParams) -> Result<Value, RpcError>;
     fn projects_list(&self) -> Result<Value, RpcError>;
     fn project_icon(&self, params: ProjectIconParams) -> Result<Value, RpcError>;
@@ -1412,10 +1421,20 @@ impl Server {
                 format!("{} is refused. {}", req.method, crate::chat::side::REFUSED),
             ));
         }
-        if kind == CallerKind::Browser {
-            return self.call_past_the_protocol_check(method, principal, req);
+        let mut call = || {
+            if kind == CallerKind::Browser {
+                return self.call_past_the_protocol_check(method, principal, req);
+            }
+            (method.call)(self.backend.as_ref(), principal, &req.params)
+        };
+        match method.confirm {
+            Some(confirm) => {
+                let (draft, approval_id) = confirm(&req.params)?;
+                self.backend
+                    .confirmed(principal, draft, approval_id.as_deref(), &mut call)
+            }
+            None => call(),
         }
-        (method.call)(self.backend.as_ref(), principal, &req.params)
     }
 
     fn call_past_the_protocol_check(
@@ -1628,6 +1647,7 @@ pub fn handle_first(
 pub mod tests {
     use super::*;
     use crate::rpc::auth::{Caller, Children};
+    use crate::rpc::frame::NEEDS_APPROVAL;
     use crate::rpc::transport::UnixTransport;
     use std::io::{BufRead, Write};
     use std::os::unix::net::UnixStream;
@@ -1649,6 +1669,21 @@ pub mod tests {
             match principal {
                 Principal::Session(Caller::Chat(id)) if id == WORKER => CallerKind::Worker,
                 other => CallerKind::of(other),
+            }
+        }
+        fn confirmed(
+            &self,
+            principal: &Principal,
+            draft: Draft,
+            approval_id: Option<&str>,
+            call: &mut dyn FnMut() -> Result<Value, RpcError>,
+        ) -> Result<Value, RpcError> {
+            match (principal, approval_id) {
+                (Principal::Session(Caller::Terminal(_)), None) => Err(RpcError::new(
+                    NEEDS_APPROVAL,
+                    format!("{} needs an approval", draft.action()),
+                )),
+                _ => call(),
             }
         }
         fn sessions_list(&self, p: ListParams) -> Result<Value, RpcError> {
@@ -2268,37 +2303,41 @@ pub mod tests {
         let _ = std::fs::remove_dir_all(&project);
     }
 
-    // Params built from each row's own schema, so a row added later is covered
-    // without touching this test.
+    // Params built from each row's own schema, so a row added later is covered.
+    fn sample_params(method: &table::Method) -> serde_json::Map<String, Value> {
+        let schema = (method.params)().to_value();
+        let mut sample = serde_json::Map::new();
+        for field in schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            let property = &schema["properties"][field];
+            let referenced = property["$ref"]
+                .as_str()
+                .and_then(|r| r.strip_prefix("#/$defs/"))
+                .map(|name| &schema["$defs"][name]);
+            if let Some(first) = referenced.and_then(|def| def["enum"].get(0)) {
+                sample.insert(field.to_string(), first.clone());
+                continue;
+            }
+            let value = match property["type"].as_str() {
+                Some("integer") => json!(1),
+                Some("array") => json!([]),
+                Some("boolean") => json!(false),
+                _ => json!("x"),
+            };
+            sample.insert(field.to_string(), value);
+        }
+        sample
+    }
+
     #[test]
     fn every_row_dispatches_to_the_backend() {
         let server = stub_server();
         for method in table::METHODS {
-            let schema = (method.params)().to_value();
-            let mut sample = serde_json::Map::new();
-            for field in schema["required"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-            {
-                let property = &schema["properties"][field];
-                let referenced = property["$ref"]
-                    .as_str()
-                    .and_then(|r| r.strip_prefix("#/$defs/"))
-                    .map(|name| &schema["$defs"][name]);
-                if let Some(first) = referenced.and_then(|def| def["enum"].get(0)) {
-                    sample.insert(field.to_string(), first.clone());
-                    continue;
-                }
-                let value = match property["type"].as_str() {
-                    Some("integer") => json!(1),
-                    Some("array") => json!([]),
-                    Some("boolean") => json!(false),
-                    _ => json!("x"),
-                };
-                sample.insert(field.to_string(), value);
-            }
+            let sample = sample_params(method);
             let principal = match method.callers[0] {
                 CallerKind::Local => Principal::Local,
                 CallerKind::Outside => Principal::Outside("outside-k1".into()),
@@ -2316,6 +2355,25 @@ pub mod tests {
             }
             let outcome = server.dispatch(0, &principal, &req);
             assert!(outcome.is_ok(), "{}: {outcome:?}", method.name);
+        }
+    }
+
+    #[test]
+    fn every_confirm_row_goes_through_the_gate_before_its_call() {
+        let server = stub_server();
+        let tab = Principal::Session(Caller::Terminal("t1".into()));
+        let confirm_rows: Vec<_> = table::METHODS.iter().filter(|m| m.confirm.is_some()).collect();
+        assert!(!confirm_rows.is_empty());
+        for method in confirm_rows {
+            assert!(method.callers.contains(&CallerKind::Terminal), "{}", method.name);
+            let mut sample = sample_params(method);
+            let err = server
+                .dispatch(0, &tab, &request(method.name, Value::Object(sample.clone())))
+                .unwrap_err();
+            assert_eq!(err.code, NEEDS_APPROVAL, "{}: {}", method.name, err.message);
+            sample.insert("approval_id".into(), json!("appr-1"));
+            let approved = server.dispatch(0, &tab, &request(method.name, Value::Object(sample)));
+            assert!(approved.is_ok(), "{}: {approved:?}", method.name);
         }
     }
 
@@ -2988,7 +3046,7 @@ pub mod tests {
         };
         let ask = |item: &str| {
             let approval = Some(Approval {
-                project: "/p".into(),
+                project: Some("/p".into()),
                 submodule_path: None,
                 draft: draft.clone(),
             });

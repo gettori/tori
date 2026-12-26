@@ -60,7 +60,8 @@ pub struct Hold {
     pub shown_in: Vec<String>,
     pub question: String,
     pub options: Vec<String>,
-    pub project: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub draft: Draft,
     pub asked_at: u64,
     pub answer: Option<String>,
@@ -544,7 +545,7 @@ mod tests {
     fn a_card_says_where_it_draws() {
         let asks = Asks::default();
         let approval = || Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft: Draft::PrMerge {
                 number: 7,
@@ -573,7 +574,7 @@ mod tests {
             "s1".into(),
             "merge?".into(),
             vec!["sure".into()],
-            Some(Approval::new("/p".into(), draft)),
+            Some(Approval::new(Some("/p".into()), draft)),
             Some("root".into()),
             None,
         )
@@ -615,7 +616,7 @@ mod tests {
             method: MergeMethod::Squash,
             head_sha: "abc".into(),
         };
-        let approval = Some(Approval::new("/p".into(), draft));
+        let approval = Some(Approval::new(Some("/p".into()), draft));
         asks.create(
             "s1".into(),
             "merge?".into(),
@@ -630,6 +631,17 @@ mod tests {
         serde_json::from_str::<HoldsFile>(&std::fs::read_to_string(path).unwrap())
             .unwrap()
             .holds
+    }
+
+    #[test]
+    fn a_hold_written_with_a_project_string_still_loads() {
+        let older = json!({ "holds": [{
+            "item": "item-1", "ask": "a1", "session": "s1", "shown_in": ["s1"], "question": "merge?",
+            "options": [], "project": "/p", "draft": { "action": "pr.merge", "number": 7, "method": "squash", "head_sha": "abc" },
+            "asked_at": 1, "answer": null
+        }]});
+        let held = serde_json::from_value::<HoldsFile>(older).unwrap().holds;
+        assert_eq!(held[0].project.as_deref(), Some("/p"));
     }
 
     #[test]

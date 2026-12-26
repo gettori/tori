@@ -739,7 +739,7 @@ mod tests {
             head_sha: "abc".into(),
         };
         super::super::approvals::Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft,
         }

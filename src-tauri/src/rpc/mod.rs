@@ -1118,13 +1118,13 @@ pub const MCP_SERVER: &str = "tori";
 
 /// The rules pre-allowed in every settings file Tori injects into a claude it
 /// launches: Tori's own tools, nothing else, and the user's deny rules still
-/// outrank them. A foreground session leaves the outward tools to the harness's
-/// prompt; a background one has Tori's approval gate in its place.
+/// outrank them. A foreground session leaves the outward and confirm tools to
+/// the harness's prompt; a background one has Tori's approval gate in its place.
 pub fn mcp_allow(background: bool) -> Vec<String> {
     if background {
         return vec![format!("mcp__{MCP_SERVER}__*")];
     }
-    agent_tools(|m| !m.outward)
+    agent_tools(|m| !m.outward && m.confirm.is_none())
 }
 
 /// The daemon refuses the rest whatever the harness lets through.
@@ -1276,6 +1276,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn a_confirm_tool_is_left_to_the_harness_in_the_foreground() {
+        let allowed = mcp_allow(false);
+        assert!(!allowed.contains(&"mcp__tori__worktree_remove".to_string()));
+        assert!(allowed.contains(&"mcp__tori__sessions_list".to_string()));
+        assert_eq!(mcp_allow(true), ["mcp__tori__*"]);
+    }
+
     fn merge_approval() -> Option<approvals::Approval> {
         let draft = approvals::Draft::PrMerge {
             number: 7,
@@ -1283,7 +1291,7 @@ mod tests {
             head_sha: "abc".into(),
         };
         Some(approvals::Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft,
         })

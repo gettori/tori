@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { createSignal } from "solid-js";
 import type { DraftComment, MergeMethod, ReviewEvent } from "./forgeTypes";
 
-export type AskApproval = { project: string; submodule_path?: string } & (
+// A confirm call's draft names its own target, so it comes without a project.
+export type AskApproval = { project?: string; submodule_path?: string } & (
   | { action: "pr.create"; head: string; base: string; title: string; body: string; draft: boolean; head_sha: string }
   | {
       action: "review.submit";
@@ -16,6 +17,7 @@ export type AskApproval = { project: string; submodule_path?: string } & (
   | { action: "pr.merge"; number: number; method: MergeMethod; head_sha: string }
   | { action: "session.spawn"; agent: string; mode: string; folder: string }
   | { action: "pty.attach"; tab: string }
+  | { action: "worktree.remove"; folder: string }
 );
 
 export type SocketAsk = {
