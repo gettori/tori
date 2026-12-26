@@ -78,7 +78,9 @@ import {
   SPACE_SETTINGS,
   OPEN_GRAPH,
   NAVIGATE,
+  SET_RIGHT_MODE,
   type NavTarget,
+  type SetRightMode,
   SESSIONS_REFRESH,
   DRAG_ABS_PATH_MIME,
   OPEN_JOB,
@@ -1576,7 +1578,8 @@ export default function LeftSidebar(props: {
   onCleanup(
     onWith<NavTarget>(NAVIGATE, (t) => {
       void navigateTo(t).then((ok) => {
-        if (ok && t.file) setPendingFileOpen({ path: t.file, line: t.line, at: Date.now() });
+        if (ok && t.file) setPendingFileOpen({ path: t.file, line: t.line, diff: t.diff, at: Date.now() });
+        if (ok && t.panel) emitWith<SetRightMode>(SET_RIGHT_MODE, { mode: t.panel });
       });
     }),
   );
@@ -4091,7 +4094,7 @@ export default function LeftSidebar(props: {
     });
     // Presence surfaces (phase 3): the tray's per-session menu entries and a
     // needs-you notification both focus the same way a sidebar row click does.
-    unlistenNavOpen = await listen<NavTarget>("nav://open", (e) => void navigateTo(e.payload));
+    unlistenNavOpen = await listen<NavTarget>("nav://open", (e) => emitWith<NavTarget>(NAVIGATE, e.payload));
     unlistenNavDraft = await listen<{ folder: string; text: string; attach: string[] }>(
       "nav://draft",
       (e) => void draftFromBrowser(e.payload),

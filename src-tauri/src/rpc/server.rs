@@ -368,7 +368,7 @@ pub struct DraftParams {
     /// Files offered with it as chips: paths `attachment.write` answered.
     #[serde(default)]
     pub attach: Vec<String>,
-    /// The worktree the draft opens in. Set from the browser tab, whatever the caller sends.
+    /// The worktree the draft opens in, the caller's own when left out. Set from the browser tab, whatever the caller sends.
     #[serde(default)]
     pub folder: String,
     /// Only ask whether a draft could open now, so files are not uploaded for a window that is not there.
@@ -850,10 +850,19 @@ pub struct SpawnParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpenParams {
-    /// Path of the file to open in the editor.
-    pub path: String,
-    /// The 1 based line to put the cursor on.
+    /// A file to open in the editor.
+    pub path: Option<String>,
+    /// With path, the 1 based line to put the cursor on.
     pub line: Option<u32>,
+    /// A chat session whose tab to bring forward.
+    pub session: Option<String>,
+    /// A worktree to show with its Changes panel open.
+    pub changes: Option<String>,
+    /// A changed file whose diff to open, its unstaged changes unless staged is set.
+    pub diff: Option<String>,
+    /// With diff, open the staged side.
+    #[serde(default)]
+    pub staged: bool,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -1418,7 +1427,7 @@ pub trait Backend: Send + Sync {
     fn browser_mint(&self) -> Result<Value, RpcError>;
     fn attachment_write(&self, params: AttachmentWriteParams) -> Result<Value, RpcError>;
     fn window_reveal(&self, params: RevealParams) -> Result<Value, RpcError>;
-    fn chat_draft(&self, params: DraftParams) -> Result<Value, RpcError>;
+    fn chat_draft(&self, principal: &Principal, params: DraftParams) -> Result<Value, RpcError>;
     fn web_setup(&self, params: SetupParams) -> Result<Value, RpcError>;
     fn session_unit(&self, id: &str) -> Option<String>;
     fn folder_unit(&self, folder: &str) -> Option<String>;
@@ -2206,7 +2215,7 @@ pub mod tests {
         fn window_reveal(&self, p: RevealParams) -> Result<Value, RpcError> {
             Ok(json!({ "revealed": p.id }))
         }
-        fn chat_draft(&self, p: DraftParams) -> Result<Value, RpcError> {
+        fn chat_draft(&self, _: &Principal, p: DraftParams) -> Result<Value, RpcError> {
             Ok(json!({ "folder": p.folder }))
         }
         fn web_setup(&self, p: SetupParams) -> Result<Value, RpcError> {

@@ -4,7 +4,7 @@ import { createSignal } from "solid-js";
  *  rather than emitted, because a link into another worktree moves the
  *  selection first, and an open sent before the editor re-roots would land in
  *  the worktree just left. */
-export type PendingFileOpen = { path: string; line?: number; at: number };
+export type PendingFileOpen = { path: string; line?: number; diff?: { staged: boolean }; at: number };
 
 /** Past this the selection went somewhere else, and opening the file then would
  *  answer a click nobody remembers making. */

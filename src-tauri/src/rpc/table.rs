@@ -116,6 +116,13 @@ const ANYONE_AND_BROWSER: &[CallerKind] = &[
     CallerKind::Worker,
     CallerKind::Browser,
 ];
+const NOT_WORKERS_AND_BROWSER: &[CallerKind] = &[
+    CallerKind::Local,
+    CallerKind::Outside,
+    CallerKind::Terminal,
+    CallerKind::Chat,
+    CallerKind::Browser,
+];
 const NOT_WORKERS_DEVICES_AND_BROWSER: &[CallerKind] = &[
     CallerKind::Local,
     CallerKind::Outside,
@@ -903,7 +910,7 @@ pub static METHODS: &[Method] = &[
     },
     Method {
         name: "window.open",
-        description: "Open a file in Tori's editor.",
+        description: "Bring Tori's window forward on one thing: a file in the editor (path, line), a chat session's tab (session), a worktree with its Changes panel open (changes), or a changed file's diff (diff, staged). Pass exactly one of path, session, changes and diff.",
         params: schema::<OpenParams>,
         callers: ANYONE,
         refusal: None,
@@ -925,14 +932,14 @@ pub static METHODS: &[Method] = &[
     },
     Method {
         name: "chat.draft",
-        description: "Open a new chat draft in Tori in the tab's worktree, prefilled with text and attachments, for the person to send.",
+        description: "Open a new chat draft in Tori, prefilled with text and attachments, for the person to read and send. It sends nothing. It opens in the caller's worktree, or the browser tab's.",
         params: schema::<DraftParams>,
-        callers: BROWSER,
+        callers: NOT_WORKERS_AND_BROWSER,
         refusal: None,
         outward: false,
         confirm: None,
         read_only: false,
-        call: |b, _, v| b.chat_draft(params(v)?),
+        call: |b, p, v| b.chat_draft(p, params(v)?),
     },
     Method {
         name: "web.setup",

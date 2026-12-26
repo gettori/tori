@@ -3286,11 +3286,63 @@ impl Backend for DaemonBackend {
     }
 
     fn window_open(&self, params: OpenParams) -> Result<Value, RpcError> {
-        if !Path::new(&params.path).is_file() {
-            return Err(RpcError::new(INVALID_PARAMS, format!("no file {}", params.path)));
+        let unit_of = |path: &str| {
+            self.folder_unit(path)
+                .ok_or_else(|| refused(format!("{path} is not in a Tori worktree")))
+        };
+        let file = |path: &str| match Path::new(path).is_file() {
+            true => Ok(()),
+            false => Err(RpcError::new(INVALID_PARAMS, format!("no file {path}"))),
+        };
+        if params.line.is_some() && params.path.is_none() {
+            return Err(RpcError::new(INVALID_PARAMS, "line goes with path"));
         }
-        self.screen
-            .request("window.open", json!({ "path": params.path, "line": params.line }))
+        if params.staged && params.diff.is_none() {
+            return Err(RpcError::new(INVALID_PARAMS, "staged goes with diff"));
+        }
+        match (params.path, params.session, params.changes, params.diff) {
+            (Some(path), None, None, None) => {
+                file(&path)?;
+                self.screen
+                    .request("window.open", json!({ "path": path, "line": params.line }))
+            }
+            (None, Some(session), None, None) => self.screen.request(
+                "window.reveal",
+                json!({ "folder": self.session_unit(&session), "session": session }),
+            ),
+            (None, None, Some(folder), None) => self.screen.request(
+                "window.reveal",
+                json!({ "folder": unit_of(&folder)?, "panel": "changes" }),
+            ),
+            (None, None, None, Some(path)) => {
+                file(&path)?;
+                let unit = unit_of(&path)?;
+                let status = crate::exec::git_in(&unit)
+                    .args(["status", "--porcelain", "--", &path])
+                    .output()
+                    .map_err(|e| refused(e.to_string()))?;
+                let changed = String::from_utf8_lossy(&status.stdout).lines().any(|l| {
+                    let side = if params.staged {
+                        l.chars().next()
+                    } else {
+                        l.chars().nth(1)
+                    };
+                    side.is_some_and(|c| c != ' ' && !(params.staged && c == '?'))
+                });
+                if !changed {
+                    let which = if params.staged { "staged" } else { "unstaged" };
+                    return Err(refused(format!("{path} has no {which} changes")));
+                }
+                self.screen.request(
+                    "window.reveal",
+                    json!({ "folder": unit, "file": path, "diff": { "staged": params.staged } }),
+                )
+            }
+            _ => Err(RpcError::new(
+                INVALID_PARAMS,
+                "pass exactly one of path, session, changes and diff",
+            )),
+        }
     }
 
     fn budget(&self, principal: &Principal, params: BudgetParams) -> Result<Value, RpcError> {
@@ -3883,9 +3935,12 @@ impl Backend for DaemonBackend {
         self.uploads.write(params)
     }
 
-    fn chat_draft(&self, params: DraftParams) -> Result<Value, RpcError> {
-        must_exist(&params.attach)?;
-        stored_by_attachment_write(&params.attach, &crate::attachments::dir())?;
+    fn chat_draft(&self, principal: &Principal, mut params: DraftParams) -> Result<Value, RpcError> {
+        attachable(principal, &params.attach, &crate::attachments::dir())?;
+        if params.folder.is_empty() {
+            let cwd = or_callers(None, || self.identity(principal).cwd, "folder")?;
+            params.folder = self.folder_unit(&cwd).unwrap_or(cwd);
+        }
         if self.folder_unit(&params.folder).as_deref() != Some(params.folder.as_str()) {
             return Err(refused(format!("{} is not a Tori worktree", params.folder)));
         }

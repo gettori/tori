@@ -133,6 +133,8 @@ export type NavTarget = {
   /** A file to open once the folder is showing, at `line` when given. */
   file?: string;
   line?: number;
+  diff?: { staged: boolean };
+  panel?: "changes";
 };
 export const ZOOM_OUT = "tori:zoom-out";
 export const ZOOM_RESET = "tori:zoom-reset";
