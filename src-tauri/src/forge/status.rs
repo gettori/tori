@@ -103,6 +103,12 @@ impl StatusCache {
         None
     }
 
+    pub fn last(&self, repo: &RepoRef, branch: &str) -> Option<UnitStatus> {
+        self.entries
+            .get(&Self::key(repo, branch))
+            .map(|(_, status)| status.clone())
+    }
+
     pub fn answered_at(&self, repo: &RepoRef, branch: &str) -> Option<Instant> {
         self.entries.get(&Self::key(repo, branch)).map(|(at, _)| *at)
     }
@@ -385,6 +391,17 @@ where
         uncovered: plan.uncovered,
         rate,
     })
+}
+
+/// The last answer for each branch, however old, and never a request: what an
+/// agent reads, so its polling spends none of the forge's budget.
+pub fn last_report(repo: &RepoRef, branches: &[String]) -> StatusReport {
+    let statuses: Vec<UnitStatus> = with(|c| branches.iter().filter_map(|b| c.last(repo, b)).collect());
+    StatusReport {
+        uncovered: branches.len() - statuses.len(),
+        statuses,
+        rate: RateSnapshot::default(),
+    }
 }
 
 /// Whether the global cache is currently unlocked. Only used to prove that a
