@@ -2706,7 +2706,8 @@ impl Backend for DaemonBackend {
         Ok(json!({ "answered": params.id }))
     }
 
-    fn session_info(&self, params: InfoParams) -> Result<Value, RpcError> {
+    fn session_info(&self, principal: &Principal, params: InfoParams) -> Result<Value, RpcError> {
+        reach::may_read(&live_facts(self), principal, &params.id).map_err(refused)?;
         let host = &self.chats.host;
         let levers = host
             .levers(&params.id)
@@ -2894,10 +2895,20 @@ impl Backend for DaemonBackend {
     }
 
     // A PR body can run to kilobytes and no row draws it, so it stays off the wire.
-    fn units_pr(&self, params: UnitsPrParams) -> Result<Value, RpcError> {
-        let mut report = crate::forge::commands::unit_statuses(params.project.clone(), params.branches, false)
-            .map_err(|e| refused(e.message))?;
-        crate::forge::commands::adopt_pr_bases(&self.desk.ui, &params.project, &report.statuses);
+    fn units_pr(&self, principal: &Principal, params: UnitsPrParams) -> Result<Value, RpcError> {
+        let agent = matches!(
+            self.kind(principal),
+            CallerKind::Chat | CallerKind::Worker | CallerKind::Terminal
+        );
+        let mut report = if agent {
+            crate::forge::commands::unit_statuses_polled(&params.project, &params.branches)
+                .map_err(|e| refused(e.message))?
+        } else {
+            let report = crate::forge::commands::unit_statuses(params.project.clone(), params.branches, false)
+                .map_err(|e| refused(e.message))?;
+            crate::forge::commands::adopt_pr_bases(&self.desk.ui, &params.project, &report.statuses);
+            report
+        };
         for status in &mut report.statuses {
             if let Some(pr) = status.pull_request.as_mut() {
                 pr.body = None;

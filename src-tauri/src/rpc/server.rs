@@ -683,9 +683,9 @@ pub struct ProvenanceParams {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnParams {
-    /// The agent id, the caller's own agent when left out.
+    /// The agent id, the caller's own agent when left out. agents.list names the ones that run as a chat.
     pub agent: Option<String>,
-    /// The agent account, the caller's own when the agent is the caller's.
+    /// The agent account, the caller's own when the agent is the caller's. accounts.list names an agent's accounts.
     pub account: Option<String>,
     /// The folder to start in, the caller's own folder when left out.
     pub folder: Option<String>,
@@ -1217,7 +1217,7 @@ pub trait Backend: Send + Sync {
     fn session_handoff(&self, principal: &Principal, params: HandoffParams) -> Result<Value, RpcError>;
     fn session_pending(&self, principal: &Principal, params: PendingParams) -> Result<Value, RpcError>;
     fn session_answer(&self, principal: &Principal, params: SessionAnswerParams) -> Result<Value, RpcError>;
-    fn session_info(&self, params: InfoParams) -> Result<Value, RpcError>;
+    fn session_info(&self, principal: &Principal, params: InfoParams) -> Result<Value, RpcError>;
     fn session_model(&self, principal: &Principal, params: ModelParams) -> Result<Value, RpcError>;
     fn session_mode(&self, principal: &Principal, params: ModeParams) -> Result<Value, RpcError>;
     fn units_git(&self, params: UnitsGitParams) -> Result<Value, RpcError>;
@@ -1234,7 +1234,7 @@ pub trait Backend: Send + Sync {
     fn push_clear(&self, principal: &Principal) -> Result<Value, RpcError>;
     fn radar_list(&self) -> Result<Value, RpcError>;
     fn units_sync(&self, params: UnitsSyncParams) -> Result<Value, RpcError>;
-    fn units_pr(&self, params: UnitsPrParams) -> Result<Value, RpcError>;
+    fn units_pr(&self, principal: &Principal, params: UnitsPrParams) -> Result<Value, RpcError>;
     fn worktree_new(&self, principal: &Principal, params: WorktreeParams) -> Result<Value, RpcError>;
     fn checkpoints_list(&self, params: CheckpointsParams) -> Result<Value, RpcError>;
     fn checkpoint_diff(&self, params: CheckpointDiffParams) -> Result<Value, RpcError>;
@@ -1793,7 +1793,7 @@ pub mod tests {
         fn session_answer(&self, _: &Principal, p: SessionAnswerParams) -> Result<Value, RpcError> {
             Ok(json!({ "answered": p.id }))
         }
-        fn session_info(&self, p: InfoParams) -> Result<Value, RpcError> {
+        fn session_info(&self, _: &Principal, p: InfoParams) -> Result<Value, RpcError> {
             Ok(json!({ "id": p.id }))
         }
         fn session_model(&self, _: &Principal, p: ModelParams) -> Result<Value, RpcError> {
@@ -1850,7 +1850,7 @@ pub mod tests {
         fn units_sync(&self, p: UnitsSyncParams) -> Result<Value, RpcError> {
             Ok(json!({ "units": p.units.len() }))
         }
-        fn units_pr(&self, p: UnitsPrParams) -> Result<Value, RpcError> {
+        fn units_pr(&self, _: &Principal, p: UnitsPrParams) -> Result<Value, RpcError> {
             Ok(json!({ "project": p.project }))
         }
         fn worktree_new(&self, _: &Principal, p: WorktreeParams) -> Result<Value, RpcError> {
@@ -2833,12 +2833,20 @@ pub mod tests {
         assert!(!open.contains(&"attempt.promote"));
         let worker = Principal::Session(Caller::Chat(WORKER.into()));
         for method in [
-            "session.info",
-            "session.model",
-            "session.mode",
+            "agents.list",
+            "accounts.list",
             "units.git",
+            "units.sync",
+            "units.pr",
+            "radar.list",
             "autopilot.log",
+            "session.info",
         ] {
+            let row = table::find(method).unwrap();
+            assert!(row.callers.contains(&CallerKind::Worker) && row.read_only, "{method}");
+            assert!(row.callers.contains(&CallerKind::Device), "{method}");
+        }
+        for method in ["session.model", "session.mode"] {
             assert_eq!(
                 server
                     .dispatch(0, &worker, &request(method, json!({})))

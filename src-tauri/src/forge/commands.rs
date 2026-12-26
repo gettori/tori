@@ -1671,6 +1671,11 @@ pub fn unit_statuses(
     Ok(out)
 }
 
+pub fn unit_statuses_polled(project_path: &str, branches: &[String]) -> Result<StatusReport, ForgeErrorDto> {
+    let c = gated_client(project_path)?;
+    Ok(status::last_report(&c.repo, branches))
+}
+
 /// The projects and head branches a live pull request watch needs polled.
 #[tauri::command]
 pub fn pr_watch_polled() -> Vec<pr_watch::Polled> {
