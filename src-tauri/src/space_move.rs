@@ -6,7 +6,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::base_layout::worktree_of_another_repo;
 use crate::config::ProjectIndex;
@@ -344,14 +344,14 @@ fn live_session_cwds(app: &AppHandle) -> Result<Vec<String>, String> {
     Ok(cwds)
 }
 
-fn finish(app: &AppHandle, index: &ProjectIndex, journal: &Journal, warnings: Vec<String>) -> Result<Moved, String> {
+fn finish(ui: &crate::ui::Ui, index: &ProjectIndex, journal: &Journal, warnings: Vec<String>) -> Result<Moved, String> {
     for m in &journal.moves {
         index.evict(Path::new(&m.from));
         index.evict(Path::new(&m.to));
     }
-    let _ = app.emit("config://changed", ());
+    ui.emit("config://changed", ());
     for topic in crate::topics::list_topics(&Store::default_location()) {
-        let _ = app.emit("topics://changed", &topic);
+        ui.emit("topics://changed", &topic);
     }
     Ok(Moved {
         moves: journal.moves.clone(),
@@ -378,14 +378,25 @@ pub fn move_into_space(
     base: String,
     moves: Vec<MoveRequest>,
 ) -> Result<Moved, String> {
+    let busy = live_session_cwds(&app)?;
+    move_into_space_in(&crate::ui::Ui::from(&app), &index, &base, &moves, &busy)
+}
+
+pub fn move_into_space_in(
+    ui: &crate::ui::Ui,
+    index: &ProjectIndex,
+    base: &str,
+    moves: &[MoveRequest],
+    busy: &[String],
+) -> Result<Moved, String> {
     let file = journal_path();
     if file.exists() {
         return Err("An earlier move didn't finish. Resume it first.".into());
     }
-    let journal = plan(Path::new(base.trim()), &moves, &live_session_cwds(&app)?)?;
+    let journal = plan(Path::new(base.trim()), moves, busy)?;
     save_journal(&file, &journal)?;
     let warnings = run_journal(&file, journal.clone(), &mut move_one)?;
-    finish(&app, &index, &journal, warnings)
+    finish(ui, index, &journal, warnings)
 }
 
 #[tauri::command(async)]
@@ -413,7 +424,7 @@ pub fn resume_moves(app: AppHandle, index: State<ProjectIndex>) -> Result<Moved,
         }
     }
     let warnings = run_journal(&file, journal.clone(), &mut move_one)?;
-    finish(&app, &index, &journal, warnings)
+    finish(&crate::ui::Ui::from(&app), &index, &journal, warnings)
 }
 
 fn busy_refusal(path: &Path, busy: &[String]) -> Option<String> {

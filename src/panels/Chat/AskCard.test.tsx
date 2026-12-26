@@ -162,6 +162,22 @@ describe("an approval card", () => {
     expect(screen.getByText("It stays in the Topic as a reference, and its branch stays")).toBeTruthy();
   });
 
+  it("names the project a remove would delete from disk", () => {
+    render(() => <AskCard here="worker" ask={approvalAsk({ action: "project.remove", path: "/work/app" })} />);
+    expect(screen.getByText("Delete the project /work/app from disk")).toBeTruthy();
+    expect(screen.getByText("Its worktrees and files go with it. This cannot be undone")).toBeTruthy();
+  });
+
+  it("names the folder chat a delete would drop", () => {
+    render(() => (
+      <AskCard
+        here="worker"
+        ask={approvalAsk({ action: "chat.delete", folder: "/c/.home/c9", display_name: "Trip notes" })}
+      />
+    ));
+    expect(screen.getByText("Delete the chat Trip notes")).toBeTruthy();
+  });
+
   it("names the chat a close would end, falling back to its id", () => {
     render(() => <AskCard here="worker" ask={approvalAsk({ action: "session.close", id: "s-9" })} />);
     expect(screen.getByText("Close the chat s-9")).toBeTruthy();

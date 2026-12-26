@@ -1750,6 +1750,10 @@ fn current_icon_file(path: &str) -> Option<String> {
 /// (the sidebar's listener drives the reload).
 #[tauri::command(async)]
 pub fn set_project_icon(app: AppHandle, path: String, icon: Option<String>) -> Result<(), String> {
+    set_project_icon_in(&crate::ui::Ui::from(&app), path, icon)
+}
+
+pub fn set_project_icon_in(ui: &crate::ui::Ui, path: String, icon: Option<String>) -> Result<(), String> {
     // Load-modify-save on the config store: serialized behind a named
     // lock now that commands no longer queue on one IPC thread.
     let _store = crate::exec::cross_process_store_lock("config")?;
@@ -1757,7 +1761,7 @@ pub fn set_project_icon(app: AppHandle, path: String, icon: Option<String>) -> R
     let previous = current_icon_file(&path);
     write_project_meta(&path, icon, None)?;
     crate::icons::prune_stored(previous.as_deref(), None);
-    let _ = app.emit("config://changed", ());
+    ui.emit("config://changed", ());
     Ok(())
 }
 
@@ -1767,6 +1771,10 @@ pub fn set_project_icon(app: AppHandle, path: String, icon: Option<String>) -> R
 /// exactly as it was.
 #[tauri::command(async)]
 pub fn set_project_icon_file(app: AppHandle, path: String, source: String) -> Result<String, String> {
+    set_project_icon_file_in(&crate::ui::Ui::from(&app), path, source)
+}
+
+pub fn set_project_icon_file_in(ui: &crate::ui::Ui, path: String, source: String) -> Result<String, String> {
     // Load-modify-save on the config store: serialized behind a named
     // lock now that commands no longer queue on one IPC thread.
     let _store = crate::exec::cross_process_store_lock("config")?;
@@ -1774,7 +1782,7 @@ pub fn set_project_icon_file(app: AppHandle, path: String, source: String) -> Re
     let previous = current_icon_file(&path);
     write_project_meta(&path, None, Some(&stored))?;
     crate::icons::prune_stored(previous.as_deref(), Some(&stored));
-    let _ = app.emit("config://changed", ());
+    ui.emit("config://changed", ());
     Ok(stored)
 }
 
@@ -2062,6 +2070,10 @@ pub fn set_space_order_in(ui: &crate::ui::Ui, names: Vec<String>) -> Result<(), 
 /// mkdir a new project folder under a space. Returns the created dir.
 #[tauri::command(async)]
 pub fn add_folder(app: AppHandle, space_path: String, name: String) -> Result<String, String> {
+    add_folder_in(&crate::ui::Ui::from(&app), space_path, name)
+}
+
+pub fn add_folder_in(ui: &crate::ui::Ui, space_path: String, name: String) -> Result<String, String> {
     // Load-modify-save on the config store: serialized behind a named
     // lock now that commands no longer queue on one IPC thread.
     let _store = crate::exec::cross_process_store_lock("config")?;
@@ -2073,7 +2085,7 @@ pub fn add_folder(app: AppHandle, space_path: String, name: String) -> Result<St
     std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
     // Tori created it: adopt so a path reused over old sessions is not historical.
     let _ = crate::sessions::adopt(&dir.to_string_lossy());
-    let _ = app.emit("config://changed", ()); // explicit re-discovery
+    ui.emit("config://changed", ()); // explicit re-discovery
     Ok(dir.to_string_lossy().into_owned())
 }
 
@@ -2195,6 +2207,20 @@ fn do_remove_folder(root: Option<&str>, path: &str) -> Result<PathBuf, String> {
 /// typed-name confirmation lives in the UI. Emits `config://changed`.
 #[tauri::command(async)]
 pub fn remove_folder(app: AppHandle, path: String) -> Result<(), String> {
+    remove_folder_in(&crate::ui::Ui::from(&app), path)
+}
+
+pub fn removable(path: &str) -> Result<(), String> {
+    let raw: RawConfig = toml::from_str(&ensure_config()?).map_err(|e| e.to_string())?;
+    do_remove_folder(raw.discovery.roots.first().map(|s| s.as_str()), path).map(drop)
+}
+
+pub fn is_plain_dir(path: &str) -> bool {
+    let units = probe_project(Path::new(path));
+    units.len() == 1 && units[0].kind == ProjectKind::PlainDir
+}
+
+pub fn remove_folder_in(ui: &crate::ui::Ui, path: String) -> Result<(), String> {
     // Load-modify-save on the config store: serialized behind a named
     // lock now that commands no longer queue on one IPC thread.
     let _store = crate::exec::cross_process_store_lock("config")?;
@@ -2207,7 +2233,7 @@ pub fn remove_folder(app: AppHandle, path: String) -> Result<(), String> {
         return Err("Refusing: this folder is a git repository".into());
     }
     std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
-    let _ = app.emit("config://changed", ());
+    ui.emit("config://changed", ());
     Ok(())
 }
 
@@ -2220,6 +2246,10 @@ pub fn remove_folder(app: AppHandle, path: String) -> Result<(), String> {
 /// `config://changed`.
 #[tauri::command(async)]
 pub fn remove_project(app: AppHandle, path: String) -> Result<(), String> {
+    remove_project_in(&crate::ui::Ui::from(&app), path)
+}
+
+pub fn remove_project_in(ui: &crate::ui::Ui, path: String) -> Result<(), String> {
     // Load-modify-save on the config store: serialized behind a named
     // lock now that commands no longer queue on one IPC thread.
     let _store = crate::exec::cross_process_store_lock("config")?;
@@ -2231,7 +2261,7 @@ pub fn remove_project(app: AppHandle, path: String) -> Result<(), String> {
         return Err("Refusing: not a git project (a plain repo or worktree container)".into());
     }
     std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
-    let _ = app.emit("config://changed", ());
+    ui.emit("config://changed", ());
     Ok(())
 }
 

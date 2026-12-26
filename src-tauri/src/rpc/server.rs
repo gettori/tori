@@ -443,6 +443,78 @@ pub struct AccountsListParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct FolderNewParams {
+    /// The space's folder, a space's `path` from `projects.list`.
+    pub space_path: String,
+    /// The new folder's name.
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectRemoveParams {
+    /// A project's `path` from `projects.list`.
+    pub path: String,
+    /// From an Approve on an approval ask for this remove; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectMoveParams {
+    /// A project's `path` from `projects.list`.
+    pub path: String,
+    /// The space it moves into.
+    pub space: String,
+    /// Its folder name there, its current name when left out.
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FolderAttachParams {
+    /// The folder to list under Global.
+    pub path: String,
+    /// The name it shows under, the folder's own name when left out.
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FolderDetachParams {
+    /// An attached folder's `path` from `projects.list`.
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectIconSetParams {
+    /// A project's `path` from `projects.list`.
+    pub path: String,
+    /// A Lucide icon name. Leave out both this and file to go back to the automatic icon.
+    pub icon: Option<String>,
+    /// An image file to copy in as the icon, instead of a Lucide name.
+    pub file: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChatNewParams {
+    /// The space it lists in, Home when left out.
+    pub space: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChatDeleteParams {
+    /// The chat's folder, as chat.new answered it.
+    pub folder: String,
+    /// From an Approve on an approval ask for this delete; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ProjectIconParams {
     /// A project's `path` from `projects.list`.
     pub path: String,
@@ -1271,6 +1343,14 @@ pub trait Backend: Send + Sync {
     fn topic_member_retry(&self, params: TopicMemberParams) -> Result<Value, RpcError>;
     fn topic_member_move(&self, params: TopicMemberMoveParams) -> Result<Value, RpcError>;
     fn topic_issue(&self, params: TopicIssueParams) -> Result<Value, RpcError>;
+    fn folder_new(&self, params: FolderNewParams) -> Result<Value, RpcError>;
+    fn project_remove(&self, params: ProjectRemoveParams) -> Result<Value, RpcError>;
+    fn project_move(&self, params: ProjectMoveParams) -> Result<Value, RpcError>;
+    fn folder_attach(&self, params: FolderAttachParams) -> Result<Value, RpcError>;
+    fn folder_detach(&self, params: FolderDetachParams) -> Result<Value, RpcError>;
+    fn project_icon_set(&self, params: ProjectIconSetParams) -> Result<Value, RpcError>;
+    fn chat_new(&self, params: ChatNewParams) -> Result<Value, RpcError>;
+    fn chat_delete(&self, params: ChatDeleteParams) -> Result<Value, RpcError>;
     fn attempt_new(&self, params: AttemptNewParams) -> Result<Value, RpcError>;
     fn caller(&self, principal: &Principal) -> Result<Value, RpcError>;
     fn session_steer(&self, principal: &Principal, params: SteerParams) -> Result<Value, RpcError>;
@@ -1837,6 +1917,30 @@ pub mod tests {
         }
         fn topic_issue(&self, p: TopicIssueParams) -> Result<Value, RpcError> {
             Ok(json!({ "issue": p.issue.map(|i| i.key) }))
+        }
+        fn folder_new(&self, p: FolderNewParams) -> Result<Value, RpcError> {
+            Ok(json!({ "path": p.name }))
+        }
+        fn project_remove(&self, p: ProjectRemoveParams) -> Result<Value, RpcError> {
+            Ok(json!({ "removed": p.path }))
+        }
+        fn project_move(&self, p: ProjectMoveParams) -> Result<Value, RpcError> {
+            Ok(json!({ "space": p.space }))
+        }
+        fn folder_attach(&self, p: FolderAttachParams) -> Result<Value, RpcError> {
+            Ok(json!({ "path": p.path }))
+        }
+        fn folder_detach(&self, p: FolderDetachParams) -> Result<Value, RpcError> {
+            Ok(json!({ "detached": p.path }))
+        }
+        fn project_icon_set(&self, p: ProjectIconSetParams) -> Result<Value, RpcError> {
+            Ok(json!({ "icon": p.icon }))
+        }
+        fn chat_new(&self, p: ChatNewParams) -> Result<Value, RpcError> {
+            Ok(json!({ "space": p.space }))
+        }
+        fn chat_delete(&self, p: ChatDeleteParams) -> Result<Value, RpcError> {
+            Ok(json!({ "deleted": p.folder }))
         }
         fn attempt_new(&self, p: AttemptNewParams) -> Result<Value, RpcError> {
             Ok(json!({ "branch": p.branch }))
@@ -2823,6 +2927,12 @@ pub mod tests {
                 "agents.list",
                 "accounts.list",
                 "project.icon",
+                "project.icon.set",
+                "folder.new",
+                "project.move",
+                "folder.attach",
+                "folder.detach",
+                "chat.new",
                 "autopilot.state",
                 "autopilot.log",
                 "autopilot.start",

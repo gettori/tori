@@ -33,6 +33,10 @@ use super::server::{
     TopicMemberAddParams, TopicMemberDemoteParams, TopicMemberMoveParams, TopicMemberOrderParams, TopicMemberParams,
     TopicMemberRelocateParams, TopicMemberRenameParams, TopicNewParams, TopicRenameParams, TopicSpaceParams,
 };
+use super::server::{
+    ChatDeleteParams, ChatNewParams, FolderAttachParams, FolderDetachParams, FolderNewParams, ProjectIconSetParams,
+    ProjectMoveParams, ProjectRemoveParams,
+};
 use super::states::{SessionState, SessionStates};
 use super::table::CallerKind;
 use crate::accounts::DEFAULT_PROFILE_ID;
@@ -1401,6 +1405,32 @@ impl DaemonBackend {
         Ok(())
     }
 
+    fn busy_cwds(&self) -> Vec<String> {
+        let mut cwds: Vec<String> = self
+            .chats
+            .host
+            .live_sessions()
+            .into_iter()
+            .map(|(_, cwd)| cwd)
+            .collect();
+        cwds.extend(self.ptys.list().into_iter().map(|t| t.cwd).filter(|c| !c.is_empty()));
+        cwds
+    }
+
+    fn refuse_busy_under(&self, folder: &str) -> Result<(), RpcError> {
+        let root = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.into());
+        let busy = self.busy_cwds().into_iter().any(|cwd| {
+            let cwd = std::fs::canonicalize(&cwd).unwrap_or_else(|_| cwd.into());
+            cwd.starts_with(&root)
+        });
+        if busy {
+            return Err(refused(format!(
+                "A terminal or agent session is running in {folder}. Stop it first."
+            )));
+        }
+        Ok(())
+    }
+
     fn topic_office(&self, op: &str, args: Value) -> Result<Value, RpcError> {
         crate::topics::commands::office(&self.desk, &self.composer.projects, op, &args).map_err(refused)
     }
@@ -2167,6 +2197,11 @@ impl DaemonBackend {
                 .into_iter()
                 .find(|m| &m.id == id)
                 .map(|m| m.name.filter(|n| !n.is_empty()).unwrap_or(m.title)),
+            Draft::ChatDelete { folder } => listed_sessions(&self.composer.index, None)
+                .into_iter()
+                .filter(|m| same_folder(&m.cwd, folder))
+                .max_by_key(|m| m.last_active)
+                .map(|m| m.name.filter(|n| !n.is_empty()).unwrap_or(m.title)),
             _ => None,
         }
     }
@@ -2639,6 +2674,94 @@ impl Backend for DaemonBackend {
             "set_topic_issue",
             json!({ "topic_id": params.topic_id, "issue": params.issue }),
         )
+    }
+
+    fn folder_new(&self, params: FolderNewParams) -> Result<Value, RpcError> {
+        let path = crate::config::add_folder_in(&self.desk.ui, params.space_path, params.name).map_err(refused)?;
+        Ok(json!({ "path": path }))
+    }
+
+    fn project_remove(&self, params: ProjectRemoveParams) -> Result<Value, RpcError> {
+        crate::config::removable(&params.path).map_err(refused)?;
+        self.refuse_busy_under(&params.path)?;
+        self.desk.ui.emit("nav://purge", json!({ "path": params.path }));
+        let ui = &self.desk.ui;
+        match crate::config::is_plain_dir(&params.path) {
+            true => crate::config::remove_folder_in(ui, params.path.clone()),
+            false => crate::config::remove_project_in(ui, params.path.clone()),
+        }
+        .map_err(refused)?;
+        self.composer.projects.evict(Path::new(&params.path));
+        Ok(json!({ "removed": params.path }))
+    }
+
+    fn project_move(&self, params: ProjectMoveParams) -> Result<Value, RpcError> {
+        let base = crate::config::base_folder().map_err(refused)?;
+        let name = params.name.unwrap_or_else(|| {
+            Path::new(params.path.trim_end_matches('/'))
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        });
+        let moves = [crate::space_move::MoveRequest {
+            space: params.space,
+            name,
+            path: params.path,
+        }];
+        let moved = crate::space_move::move_into_space_in(
+            &self.desk.ui,
+            &self.composer.projects,
+            &base,
+            &moves,
+            &self.busy_cwds(),
+        )
+        .map_err(refused)?;
+        let paths: Vec<Value> = moved
+            .moves
+            .iter()
+            .map(|m| json!({ "from": m.from, "to": m.to }))
+            .collect();
+        self.desk.ui.emit("nav://moved", json!({ "moves": paths }));
+        to_json(moved)
+    }
+
+    fn folder_attach(&self, params: FolderAttachParams) -> Result<Value, RpcError> {
+        let name = params.name.unwrap_or_default();
+        to_json(crate::attached_folder::attach_folder_in(&self.desk.ui, params.path, name, false).map_err(refused)?)
+    }
+
+    fn folder_detach(&self, params: FolderDetachParams) -> Result<Value, RpcError> {
+        crate::attached_folder::detach_folder_in(&self.desk.ui, params.path.clone()).map_err(refused)?;
+        Ok(json!({ "detached": params.path }))
+    }
+
+    fn project_icon_set(&self, params: ProjectIconSetParams) -> Result<Value, RpcError> {
+        let ui = &self.desk.ui;
+        match params.file {
+            Some(file) => {
+                let stored = crate::config::set_project_icon_file_in(ui, params.path, file).map_err(refused)?;
+                Ok(json!({ "file": stored }))
+            }
+            None => {
+                crate::config::set_project_icon_in(ui, params.path, params.icon.clone()).map_err(refused)?;
+                Ok(json!({ "icon": params.icon }))
+            }
+        }
+    }
+
+    fn chat_new(&self, params: ChatNewParams) -> Result<Value, RpcError> {
+        to_json(crate::chats::chat_new(params.space).map_err(refused)?)
+    }
+
+    fn chat_delete(&self, params: ChatDeleteParams) -> Result<Value, RpcError> {
+        if crate::chats::chat_at(&crate::chats::root(), &params.folder).is_none() {
+            return Err(refused(format!("not a chat folder: {}", params.folder)));
+        }
+        self.refuse_busy_under(&params.folder)?;
+        self.desk.ui.emit("nav://purge", json!({ "path": params.folder }));
+        crate::chats::delete(&params.folder).map_err(refused)?;
+        self.desk.ui.emit("sessions://changed", Value::Null);
+        Ok(json!({ "deleted": params.folder }))
     }
 
     fn attempt_new(&self, params: AttemptNewParams) -> Result<Value, RpcError> {

@@ -15,7 +15,7 @@ use crate::rpc::table::{self, Method};
 
 // Under codex-acp's 300s kill of a tool call, see [[concept_blocking_tool_call_ceiling]].
 const BLOCKING_CALL_TIMEOUT_SECS: u64 = 240;
-const PATH_ARGS: [&str; 7] = [
+const PATH_ARGS: [&str; 9] = [
     "folder",
     "project",
     "path",
@@ -23,6 +23,8 @@ const PATH_ARGS: [&str; 7] = [
     "worktree_path",
     "repo_path",
     "new_repo_path",
+    "space_path",
+    "file",
 ];
 // An agent reaches for the git and gh it knows unless told; a hint, not a gate.
 const INSTRUCTIONS: &str = "Tori runs this session. Where Tori has a tool for an action, use it instead of the shell: \
