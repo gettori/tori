@@ -103,6 +103,11 @@ pub fn member_root(m: &Member) -> Option<&str> {
     }
 }
 
+pub fn recorded_worktree(topic: &Topic, repo_path: &str) -> Option<String> {
+    let m = topic.members.iter().find(|m| same_path(&m.repo_path, repo_path))?;
+    m.worktree_path.clone()
+}
+
 /// What a chat gets when it asks for a worktree in a member it may only read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -1158,31 +1163,62 @@ pub fn move_worktree_in(
     path: &str,
 ) -> Result<(Topic, Option<Adopted>), String> {
     let w = moved_worktree(repo, path)?;
-    let adopted = store.mutate(|file| {
-        let topic = topic_mut(file, topic_id)?;
-        let existing = topic.members.iter().position(|m| same_repo(&m.repo_path, repo));
-        let Some(i) = existing else {
-            refuse_outside_known_space(store, topic, repo)?;
-            let order = topic.members.len() as u32;
-            let mut member = pending_member(repo, MemberMode::Worktree, order);
-            keep_branch(&mut member, w);
-            topic.members.push(member);
-            return Ok(None);
-        };
-        if topic.members[i].mode == MemberMode::Worktree {
-            return Err(already_a_worktree(&topic.members[i], topic));
-        }
-        let member = &mut topic.members[i];
-        let from = member.checkout.as_ref().map(|c| c.path.clone());
-        let to = w.path.clone();
-        keep_branch(member, w);
-        Ok(Some(Adopted {
-            topic_id: topic_id.to_string(),
-            from,
-            to,
-        }))
-    })?;
+    let adopted = store.mutate(|file| take_worktree(store, file, topic_id, repo, w))?;
     Ok((reconciled_topic(store, topic_id)?, adopted))
+}
+
+fn take_worktree(
+    store: &Store,
+    file: &mut TopicFile,
+    topic_id: &str,
+    repo: &str,
+    w: crate::worktree::Worktree,
+) -> Result<Option<Adopted>, String> {
+    let topic = topic_mut(file, topic_id)?;
+    let existing = topic.members.iter().position(|m| same_repo(&m.repo_path, repo));
+    let Some(i) = existing else {
+        refuse_outside_known_space(store, topic, repo)?;
+        let order = topic.members.len() as u32;
+        let mut member = pending_member(repo, MemberMode::Worktree, order);
+        keep_branch(&mut member, w);
+        topic.members.push(member);
+        return Ok(None);
+    };
+    if topic.members[i].mode == MemberMode::Worktree {
+        return Err(already_a_worktree(&topic.members[i], topic));
+    }
+    let member = &mut topic.members[i];
+    let from = member.checkout.as_ref().map(|c| c.path.clone());
+    let to = w.path.clone();
+    keep_branch(member, w);
+    Ok(Some(Adopted {
+        topic_id: topic_id.to_string(),
+        from,
+        to,
+    }))
+}
+
+pub fn move_member(store: &Store, from: &str, to: &str, path: &str) -> Result<(Topic, Option<Adopted>), String> {
+    if from == to {
+        return Err("The worktree is already in that Topic".into());
+    }
+    let source = load_topic(store, from)?;
+    let repo = source
+        .members
+        .iter()
+        .find(|m| m.worktree_path.as_deref().is_some_and(|wt| same_path(wt, path)))
+        .map(|m| m.repo_path.clone())
+        .ok_or_else(|| format!("{path} is not a worktree of {}", source.name))?;
+    let w = moved_worktree(&repo, path)?;
+    let adopted = store.mutate(|file| {
+        let source = topic_mut(file, from)?;
+        if source.members.len() <= 1 {
+            return Err(LAST_MEMBER.into());
+        }
+        source.members.retain(|m| !same_path(&m.repo_path, &repo));
+        take_worktree(store, file, to, &repo, w)
+    })?;
+    Ok((reconciled_topic(store, to)?, adopted))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1398,6 +1434,31 @@ pub mod commands {
         };
         settle(desk, index, &topic);
         tell_chats(desk, &before, &topic);
+        Ok(topic)
+    }
+
+    fn move_member_in(
+        desk: &Desk,
+        index: &ProjectIndex,
+        from: String,
+        to: String,
+        worktree_path: String,
+    ) -> Result<Topic, String> {
+        let store = Store::default_location();
+        let (before_from, before_to) = (told_now(&from), told_now(&to));
+        let (topic, adopted) = super::move_member(&store, &from, &to, &worktree_path)?;
+        if let Some(a) = adopted {
+            desk.ui.emit(
+                "topics://promoted",
+                serde_json::json!({ "topic": topic, "from": a.from, "to": a.to }),
+            );
+        }
+        let source = super::load_topic(&store, &from)?;
+        for (before, t) in [(&before_from, &source), (&before_to, &topic)] {
+            desk.ui.emit("topics://changed", t);
+            settle(desk, index, t);
+            tell_chats(desk, before, t);
+        }
         Ok(topic)
     }
 
@@ -1683,6 +1744,14 @@ pub mod commands {
                 arg(args, "topic_id")?,
                 arg(args, "repo_path")?,
                 arg(args, "mode")?,
+                arg(args, "worktree_path")?,
+            )
+            .map(|v| serde_json::json!(v)),
+            "move_member" => move_member_in(
+                desk,
+                index,
+                arg(args, "from")?,
+                arg(args, "to")?,
                 arg(args, "worktree_path")?,
             )
             .map(|v| serde_json::json!(v)),
@@ -2945,6 +3014,44 @@ mod tests {
         assert_eq!(git_out(&wt_str, &["status", "--porcelain"]), status);
         assert_eq!(git_out(&wt_str, &["rev-parse", "HEAD"]), head);
         assert_eq!(git_out(&repo_path, &["branch", "--list"]), branches, "no branch made");
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn a_moved_member_lands_in_exactly_one_topic_and_a_refusal_leaves_it_in_the_first() {
+        let tmp = unique_tmp();
+        let r = tmp.join("r");
+        let repo_path = repo(&r);
+        let wt = tmp.join("wt");
+        let wt_str = wt.to_string_lossy().into_owned();
+        git(&r, &["worktree", "add", "-q", "-b", "fix-x", &wt_str]);
+        let store = Store::at(tmp.join("topics.json"), no_space);
+        let a = create_topic(&store, "A", "feat/a", &[repo(&tmp.join("o1"))], &|_| {}).unwrap();
+        move_worktree_in(&store, &a.id, &repo_path, &wt_str).unwrap();
+        let b = create_topic(&store, "B", "feat/b", &[repo(&tmp.join("o2"))], &|_| {}).unwrap();
+        let has = |id: &str| {
+            store
+                .load()
+                .topics
+                .iter()
+                .find(|t| t.id == id)
+                .unwrap()
+                .members
+                .iter()
+                .any(|m| same_repo(&m.repo_path, &repo_path))
+        };
+
+        let (moved, _) = move_member(&store, &a.id, &b.id, &wt_str).unwrap();
+        assert!(moved
+            .members
+            .iter()
+            .any(|m| same_path(member_root(m).unwrap(), &wt_str)));
+        assert!(!has(&a.id) && has(&b.id));
+
+        let c = create_topic(&store, "C", "feat/c", std::slice::from_ref(&repo_path), &|_| {}).unwrap();
+        let err = move_member(&store, &b.id, &c.id, &wt_str).unwrap_err();
+        assert_eq!(err, "r is already in C with a worktree");
+        assert!(has(&b.id), "a refused move leaves it where it was");
         std::fs::remove_dir_all(&tmp).ok();
     }
 

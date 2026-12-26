@@ -91,6 +91,13 @@ pub enum Draft {
         /// The Topic's id, as passed to topic.delete.
         topic_id: String,
     },
+    #[serde(rename = "topic.member.demote")]
+    TopicDemote {
+        /// The Topic's id, as passed to topic.member.demote.
+        topic_id: String,
+        /// The member's repository, as passed to topic.member.demote.
+        repo_path: String,
+    },
     #[serde(rename = "session.close")]
     SessionClose {
         /// The live chat session's id, as passed to session.close.
@@ -109,6 +116,7 @@ impl Draft {
             Draft::PtyAttach { .. } => "pty.attach",
             Draft::WorktreeRemove { .. } => "worktree.remove",
             Draft::TopicDelete { .. } => "topic.delete",
+            Draft::TopicDemote { .. } => "topic.member.demote",
             Draft::SessionClose { .. } => "session.close",
         }
     }
@@ -116,7 +124,10 @@ impl Draft {
     pub fn in_project(&self) -> bool {
         !matches!(
             self,
-            Draft::WorktreeRemove { .. } | Draft::TopicDelete { .. } | Draft::SessionClose { .. }
+            Draft::WorktreeRemove { .. }
+                | Draft::TopicDelete { .. }
+                | Draft::TopicDemote { .. }
+                | Draft::SessionClose { .. }
         )
     }
 
@@ -125,9 +136,11 @@ impl Draft {
     fn settled(self) -> Draft {
         match self {
             Draft::WorktreeRemove { folder } => Draft::WorktreeRemove {
-                folder: std::fs::canonicalize(&folder)
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_else(|_| folder.trim_end_matches('/').to_string()),
+                folder: settled_path(&folder),
+            },
+            Draft::TopicDemote { topic_id, repo_path } => Draft::TopicDemote {
+                topic_id,
+                repo_path: settled_path(&repo_path),
             },
             other => other,
         }
@@ -152,9 +165,18 @@ impl Draft {
             Draft::PtyAttach { tab } => format!("typing into terminal {tab}"),
             Draft::WorktreeRemove { folder } => format!("removing the worktree {folder}, keeping its branch"),
             Draft::TopicDelete { topic_id } => format!("deleting the Topic {topic_id}, keeping its worktrees"),
+            Draft::TopicDemote { topic_id, repo_path } => {
+                format!("removing {repo_path}'s worktree in the Topic {topic_id}, keeping its branch")
+            }
             Draft::SessionClose { id } => format!("closing the chat {id}"),
         }
     }
+}
+
+fn settled_path(path: &str) -> String {
+    std::fs::canonicalize(path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| path.trim_end_matches('/').to_string())
 }
 
 /// An approval ask's subject, carried on the ask so its card can show the draft.

@@ -29,8 +29,9 @@ use super::server::{
     WorktreeRemoveParams, DEFAULT_LOG_LIMIT,
 };
 use super::server::{
-    AttemptNewParams, ChatCallParams, ChatOp, SpaceOrderParams, SpaceParams, TopicIdParams, TopicMemberAddParams,
-    TopicMemberOrderParams, TopicMemberParams, TopicNewParams, TopicRenameParams, TopicSpaceParams,
+    AttemptNewParams, ChatCallParams, ChatOp, SpaceOrderParams, SpaceParams, TopicIdParams, TopicIssueParams,
+    TopicMemberAddParams, TopicMemberDemoteParams, TopicMemberMoveParams, TopicMemberOrderParams, TopicMemberParams,
+    TopicMemberRelocateParams, TopicMemberRenameParams, TopicNewParams, TopicRenameParams, TopicSpaceParams,
 };
 use super::states::{SessionState, SessionStates};
 use super::table::CallerKind;
@@ -50,6 +51,11 @@ const DEFAULT_SESSION_WAIT: u64 = 60;
 // Past this a caller's timeout is held to it: a wait of u64::MAX seconds
 // would overflow the deadline and panic the thread serving it.
 const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+fn member_worktree(topic_id: &str, repo_path: &str) -> Option<String> {
+    let topics = crate::unit_home::topics();
+    crate::topics::recorded_worktree(topics.iter().find(|t| t.id == topic_id)?, repo_path)
+}
 
 fn wait_timeout(timeout: Option<u64>, default: u64) -> std::time::Duration {
     std::time::Duration::from_secs(timeout.unwrap_or(default)).min(MAX_WAIT)
@@ -1383,6 +1389,18 @@ impl DaemonBackend {
         }
     }
 
+    fn refuse_live_in(&self, folder: &str) -> Result<(), RpcError> {
+        let live = self.composer.sessions_list(&ListParams {
+            cwd: Some(folder.to_string()),
+            live: Some(true),
+            limit: Some(1),
+        });
+        if live.as_array().is_some_and(|rows| !rows.is_empty()) {
+            return Err(refused("This worktree has a live session; close it first.".into()));
+        }
+        Ok(())
+    }
+
     fn topic_office(&self, op: &str, args: Value) -> Result<Value, RpcError> {
         crate::topics::commands::office(&self.desk, &self.composer.projects, op, &args).map_err(refused)
     }
@@ -2139,10 +2157,12 @@ impl DaemonBackend {
 
     fn display_name(&self, draft: &Draft) -> Option<String> {
         match draft {
-            Draft::TopicDelete { topic_id } => crate::topics::list_topics(&crate::topics::Store::default_location())
-                .into_iter()
-                .find(|t| &t.id == topic_id)
-                .map(|t| t.name),
+            Draft::TopicDelete { topic_id } | Draft::TopicDemote { topic_id, .. } => {
+                crate::topics::list_topics(&crate::topics::Store::default_location())
+                    .into_iter()
+                    .find(|t| &t.id == topic_id)
+                    .map(|t| t.name)
+            }
             Draft::SessionClose { id } => listed_sessions(&self.composer.index, None)
                 .into_iter()
                 .find(|m| &m.id == id)
@@ -2430,14 +2450,7 @@ impl Backend for DaemonBackend {
             ));
         }
         crate::worktree::keeps_no_ignored_work(folder).map_err(refused)?;
-        let live = self.composer.sessions_list(&ListParams {
-            cwd: Some(params.folder.clone()),
-            live: Some(true),
-            limit: Some(1),
-        });
-        if live.as_array().is_some_and(|rows| !rows.is_empty()) {
-            return Err(refused("This worktree has a live session; close it first.".into()));
-        }
+        self.refuse_live_in(&params.folder)?;
         if self.screen.attached() {
             self.screen.request(
                 "worktree.remove",
@@ -2558,6 +2571,74 @@ impl Backend for DaemonBackend {
             json!({ "topic": promoted, "from": from, "to": to }),
         );
         Ok(promoted)
+    }
+
+    fn topic_member_demote(&self, params: TopicMemberDemoteParams) -> Result<Value, RpcError> {
+        let on_disk = member_worktree(&params.topic_id, &params.repo_path).filter(|wt| Path::new(wt).is_dir());
+        if let Some(wt) = on_disk {
+            self.refuse_live_in(&wt)?;
+            let folder = Path::new(&wt);
+            if crate::worktree::tree_dirty(folder).map_err(refused)? {
+                return Err(refused(
+                    "This worktree has uncommitted changes; commit or discard them first.".into(),
+                ));
+            }
+            crate::worktree::keeps_no_ignored_work(folder).map_err(refused)?;
+            self.desk.ui.emit("nav://purge", json!({ "path": wt }));
+        }
+        self.topic_office(
+            "demote_member",
+            json!({ "topic_id": params.topic_id, "repo_path": params.repo_path, "force": false }),
+        )
+    }
+
+    fn topic_member_remove(&self, params: TopicMemberParams) -> Result<Value, RpcError> {
+        self.topic_office(
+            "remove_member",
+            json!({ "topic_id": params.topic_id, "repo_path": params.repo_path }),
+        )
+    }
+
+    fn topic_member_rename(&self, params: TopicMemberRenameParams) -> Result<Value, RpcError> {
+        self.topic_office(
+            "rename_member",
+            json!({ "topic_id": params.topic_id, "repo_path": params.repo_path, "display_name": params.display_name }),
+        )
+    }
+
+    fn topic_member_relocate(&self, params: TopicMemberRelocateParams) -> Result<Value, RpcError> {
+        if let Some(wt) = member_worktree(&params.topic_id, &params.repo_path) {
+            self.refuse_live_in(&wt)?;
+        }
+        self.topic_office(
+            "relocate_member",
+            json!({
+                "topic_id": params.topic_id,
+                "repo_path": params.repo_path,
+                "new_repo_path": params.new_repo_path,
+            }),
+        )
+    }
+
+    fn topic_member_retry(&self, params: TopicMemberParams) -> Result<Value, RpcError> {
+        self.topic_office(
+            "retry_member",
+            json!({ "topic_id": params.topic_id, "repo_path": params.repo_path }),
+        )
+    }
+
+    fn topic_member_move(&self, params: TopicMemberMoveParams) -> Result<Value, RpcError> {
+        self.topic_office(
+            "move_member",
+            json!({ "from": params.from_topic, "to": params.to_topic, "worktree_path": params.worktree_path }),
+        )
+    }
+
+    fn topic_issue(&self, params: TopicIssueParams) -> Result<Value, RpcError> {
+        self.topic_office(
+            "set_topic_issue",
+            json!({ "topic_id": params.topic_id, "issue": params.issue }),
+        )
     }
 
     fn attempt_new(&self, params: AttemptNewParams) -> Result<Value, RpcError> {

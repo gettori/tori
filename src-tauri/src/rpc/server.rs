@@ -226,6 +226,57 @@ pub struct TopicMemberParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct TopicMemberDemoteParams {
+    /// The Topic's id.
+    pub topic_id: String,
+    /// The member's repository.
+    pub repo_path: String,
+    /// From an Approve on an approval ask for this demote; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TopicMemberRenameParams {
+    /// The Topic's id.
+    pub topic_id: String,
+    /// The member's repository.
+    pub repo_path: String,
+    /// The name the member shows under.
+    pub display_name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TopicMemberRelocateParams {
+    /// The Topic's id.
+    pub topic_id: String,
+    /// The member's repository, where the Topic last had it.
+    pub repo_path: String,
+    /// Where the repository is now.
+    pub new_repo_path: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TopicMemberMoveParams {
+    pub from_topic: String,
+    pub to_topic: String,
+    /// The worktree's folder.
+    pub worktree_path: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TopicIssueParams {
+    /// The Topic's id.
+    pub topic_id: String,
+    /// The issue as issues_get answers it, or null to forget the Topic's issue.
+    pub issue: Option<crate::issues::store::UnitIssue>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AttemptNewParams {
     /// The project the attempt branches from.
     pub project: String,
@@ -1213,6 +1264,13 @@ pub trait Backend: Send + Sync {
     fn topic_member_add(&self, params: TopicMemberAddParams) -> Result<Value, RpcError>;
     fn topic_member_order(&self, params: TopicMemberOrderParams) -> Result<Value, RpcError>;
     fn topic_promote(&self, params: TopicMemberParams) -> Result<Value, RpcError>;
+    fn topic_member_remove(&self, params: TopicMemberParams) -> Result<Value, RpcError>;
+    fn topic_member_demote(&self, params: TopicMemberDemoteParams) -> Result<Value, RpcError>;
+    fn topic_member_rename(&self, params: TopicMemberRenameParams) -> Result<Value, RpcError>;
+    fn topic_member_relocate(&self, params: TopicMemberRelocateParams) -> Result<Value, RpcError>;
+    fn topic_member_retry(&self, params: TopicMemberParams) -> Result<Value, RpcError>;
+    fn topic_member_move(&self, params: TopicMemberMoveParams) -> Result<Value, RpcError>;
+    fn topic_issue(&self, params: TopicIssueParams) -> Result<Value, RpcError>;
     fn attempt_new(&self, params: AttemptNewParams) -> Result<Value, RpcError>;
     fn caller(&self, principal: &Principal) -> Result<Value, RpcError>;
     fn session_steer(&self, principal: &Principal, params: SteerParams) -> Result<Value, RpcError>;
@@ -1758,6 +1816,27 @@ pub mod tests {
         }
         fn topic_promote(&self, p: TopicMemberParams) -> Result<Value, RpcError> {
             Ok(json!({ "promoted": p.repo_path }))
+        }
+        fn topic_member_remove(&self, p: TopicMemberParams) -> Result<Value, RpcError> {
+            Ok(json!({ "removed": p.repo_path }))
+        }
+        fn topic_member_demote(&self, p: TopicMemberDemoteParams) -> Result<Value, RpcError> {
+            Ok(json!({ "demoted": p.repo_path }))
+        }
+        fn topic_member_rename(&self, p: TopicMemberRenameParams) -> Result<Value, RpcError> {
+            Ok(json!({ "renamed": p.display_name }))
+        }
+        fn topic_member_relocate(&self, p: TopicMemberRelocateParams) -> Result<Value, RpcError> {
+            Ok(json!({ "relocated": p.new_repo_path }))
+        }
+        fn topic_member_retry(&self, p: TopicMemberParams) -> Result<Value, RpcError> {
+            Ok(json!({ "retried": p.repo_path }))
+        }
+        fn topic_member_move(&self, p: TopicMemberMoveParams) -> Result<Value, RpcError> {
+            Ok(json!({ "moved": p.worktree_path }))
+        }
+        fn topic_issue(&self, p: TopicIssueParams) -> Result<Value, RpcError> {
+            Ok(json!({ "issue": p.issue.map(|i| i.key) }))
         }
         fn attempt_new(&self, p: AttemptNewParams) -> Result<Value, RpcError> {
             Ok(json!({ "branch": p.branch }))
@@ -2702,6 +2781,13 @@ pub mod tests {
                 "topic.member.add",
                 "topic.member.order",
                 "topic.promote",
+                "topic.member.demote",
+                "topic.member.remove",
+                "topic.member.move",
+                "topic.member.rename",
+                "topic.member.relocate",
+                "topic.member.retry",
+                "topic.issue",
                 "attempt.new",
                 "session.steer",
                 "session.pending",
