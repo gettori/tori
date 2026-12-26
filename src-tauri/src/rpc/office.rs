@@ -881,7 +881,7 @@ mod tests {
             head_sha: "abc".into(),
         };
         Some(approvals::Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft,
         })

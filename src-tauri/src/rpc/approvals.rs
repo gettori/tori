@@ -81,6 +81,11 @@ pub enum Draft {
         /// The terminal tab, or the terminal session, as `tori attach` named it.
         tab: String,
     },
+    #[serde(rename = "worktree.remove")]
+    WorktreeRemove {
+        /// The worktree's folder, as passed to worktree.remove.
+        folder: String,
+    },
 }
 
 impl Draft {
@@ -92,6 +97,24 @@ impl Draft {
             Draft::PrMerge { .. } => "pr.merge",
             Draft::SessionSpawn { .. } => "session.spawn",
             Draft::PtyAttach { .. } => "pty.attach",
+            Draft::WorktreeRemove { .. } => "worktree.remove",
+        }
+    }
+
+    pub fn in_project(&self) -> bool {
+        !matches!(self, Draft::WorktreeRemove { .. })
+    }
+
+    // One folder spelled two ways, a trailing slash or a symlink on the way,
+    // is still the folder the person approved removing.
+    fn settled(self) -> Draft {
+        match self {
+            Draft::WorktreeRemove { folder } => Draft::WorktreeRemove {
+                folder: std::fs::canonicalize(&folder)
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_else(|_| folder.trim_end_matches('/').to_string()),
+            },
+            other => other,
         }
     }
 
@@ -112,6 +135,7 @@ impl Draft {
             Draft::PrMerge { number, head_sha, .. } => format!("merging #{number} at {head_sha}"),
             Draft::SessionSpawn { agent, mode, folder } => format!("starting {agent} in {mode} in {folder}"),
             Draft::PtyAttach { tab } => format!("typing into terminal {tab}"),
+            Draft::WorktreeRemove { folder } => format!("removing the worktree {folder}, keeping its branch"),
         }
     }
 }
@@ -119,7 +143,8 @@ impl Draft {
 /// An approval ask's subject, carried on the ask so its card can show the draft.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Approval {
-    pub project: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     #[serde(flatten)]
     pub draft: Draft,
     /// Set when `project` is a submodule, so the card says which repo the
@@ -129,13 +154,23 @@ pub struct Approval {
 }
 
 impl Approval {
-    pub fn new(project: String, draft: Draft) -> Self {
-        let submodule_path = crate::submodule::path_in_superproject(std::path::Path::new(&project));
+    pub fn new(project: Option<String>, draft: Draft) -> Self {
+        // A confirm call's draft names its own target, which is the whole match,
+        // so a project passed with it would only make the same removal miss.
+        let draft = draft.settled();
+        let project = project.filter(|_| draft.in_project());
+        let submodule_path = project
+            .as_deref()
+            .and_then(|p| crate::submodule::path_in_superproject(std::path::Path::new(p)));
         Self {
             project,
             draft,
             submodule_path,
         }
+    }
+
+    pub fn in_project_suffix(&self) -> String {
+        self.project.as_deref().map(|p| format!(" in {p}")).unwrap_or_default()
     }
 }
 
@@ -182,10 +217,10 @@ impl Approvals {
             || given.project != wanted.project
         {
             return Err(format!(
-                "approval {id} was given for {} {} in {}",
+                "approval {id} was given for {} {}{}",
                 given.draft.action(),
                 given.draft.target(),
-                given.project
+                given.in_project_suffix()
             ));
         }
         if given.draft != wanted.draft {
@@ -238,7 +273,7 @@ mod tests {
 
     fn pr(body: &str) -> Approval {
         Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft: Draft::PrCreate {
                 head: "1-x".into(),
@@ -289,7 +324,7 @@ mod tests {
             .unwrap_err()
             .contains("another session"));
         let merge = Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft: Draft::PrMerge {
                 number: 7,
@@ -302,7 +337,7 @@ mod tests {
             .unwrap_err()
             .contains("given for pr.create"));
         let elsewhere = Approval {
-            project: "/q".into(),
+            project: Some("/q".into()),
             ..pr("b")
         };
         assert!(approvals

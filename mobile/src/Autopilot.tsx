@@ -49,7 +49,7 @@ type FullHold = {
   shown_in: string[];
   question: string;
   options: string[];
-  project: string;
+  project?: string;
   draft: Omit<AskApproval, "project">;
   asked_at: number;
   answer: string | null;

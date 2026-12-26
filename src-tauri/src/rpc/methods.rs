@@ -1187,6 +1187,17 @@ fn approval_key(principal: &Principal, background: impl Fn(&str) -> bool) -> Opt
     }
 }
 
+// Whose approval a confirm call spends: an agent nobody watches, or one in a
+// tab. A shell outside Tori is the person's own script, whose deletes ran
+// unasked before agents could reach them.
+fn confirm_key(principal: &Principal, background: impl Fn(&str) -> bool) -> Option<&str> {
+    match principal {
+        Principal::Session(Caller::Chat(id)) if background(id) => Some(id),
+        Principal::Session(Caller::Terminal(tab)) => Some(tab),
+        _ => None,
+    }
+}
+
 fn gated_by_approval(
     approvals: &Approvals,
     asker: Option<&str>,
@@ -1238,16 +1249,15 @@ fn reserve_approval(
         RpcError::new(
             NEEDS_APPROVAL,
             format!(
-                "{action} from a background session, a terminal tab or a shell outside Tori needs an approval for {} \
-                 in {}: {why}. Call ask_create (`tori ask --approval` from a shell) with `approval` set to this action \
+                "{action} needs an approval for {}{}: {why}. Call ask_create (`tori ask --approval` from a shell) with `approval` set to this action \
                  and its exact draft, then pass the approval_id an Approve answer returns",
                 wanted.draft.target(),
-                wanted.project
+                wanted.in_project_suffix()
             ),
         )
         .with_data(json!({
             "approval": wanted,
-            "question": format!("{action} {} in {}", wanted.draft.target(), wanted.project),
+            "question": format!("{action} {}{}", wanted.draft.target(), wanted.in_project_suffix()),
         }))
     })
 }
@@ -1268,7 +1278,7 @@ fn postable(
     else {
         return Ok(());
     };
-    let view = view_of(&approval.project, *number).map_err(forge_refused)?;
+    let view = view_of(approval.project.as_deref().unwrap_or_default(), *number).map_err(forge_refused)?;
     crate::forge::pr_view::check_review(&view, head_sha, *event, comments)
         .map_err(|why| RpcError::new(INVALID_PARAMS, why))
 }
@@ -2012,7 +2022,8 @@ impl DaemonBackend {
         approval_id: Option<&str>,
         call: impl FnOnce(&str) -> Result<Value, RpcError>,
     ) -> Result<Value, RpcError> {
-        let wanted = Approval::new(self.project(principal, project)?, draft);
+        let project = self.project(principal, project)?;
+        let wanted = Approval::new(Some(project.clone()), draft);
         // A dev build's Keychain grant is bound to a binary every rebuild
         // replaces, so its prompt waits for someone at the window.
         if cfg!(debug_assertions) && !self.screen.attached() {
@@ -2023,7 +2034,7 @@ impl DaemonBackend {
             self.approval_key(principal),
             &wanted,
             approval_id,
-            || call(&wanted.project),
+            || call(&project),
         )
     }
 
@@ -2050,7 +2061,9 @@ impl DaemonBackend {
             ))),
             ModeFreedom::Permissive => {
                 let wanted = Approval {
-                    project: project_of(folder, &crate::config::project_dirs()).unwrap_or_else(|| folder.to_string()),
+                    project: Some(
+                        project_of(folder, &crate::config::project_dirs()).unwrap_or_else(|| folder.to_string()),
+                    ),
                     submodule_path: None,
                     draft: Draft::SessionSpawn {
                         agent: agent.to_string(),
@@ -2078,7 +2091,7 @@ impl DaemonBackend {
                  open. Open Tori and run it again"
             ));
         };
-        let question = format!("{action} {} in {}", wanted.draft.target(), wanted.project);
+        let question = format!("{action} {}{}", wanted.draft.target(), wanted.in_project_suffix());
         let mirror = self.desk.states.root_background(session);
         let ask = self
             .asks
@@ -2240,6 +2253,22 @@ impl Backend for DaemonBackend {
             Principal::Session(Caller::Chat(id)) if self.desk.states.is_worker(id) => CallerKind::Worker,
             other => CallerKind::of(other),
         }
+    }
+
+    fn confirmed(
+        &self,
+        principal: &Principal,
+        draft: Draft,
+        approval_id: Option<&str>,
+        call: &mut dyn FnMut() -> Result<Value, RpcError>,
+    ) -> Result<Value, RpcError> {
+        gated_by_approval(
+            &self.asks.approvals,
+            confirm_key(principal, |id| self.desk.states.is_background(id)),
+            &Approval::new(None, draft),
+            approval_id,
+            call,
+        )
     }
 
     fn sessions_list(&self, params: ListParams) -> Result<Value, RpcError> {
@@ -3103,7 +3132,14 @@ impl Backend for DaemonBackend {
 
     fn ask_create(&self, principal: &Principal, params: AskParams) -> Result<Value, RpcError> {
         let approval = match params.approval {
-            Some(draft) => Some(Approval::new(self.project(principal, params.project)?, draft)),
+            Some(draft) => {
+                let project = if draft.in_project() {
+                    Some(self.project(principal, params.project)?)
+                } else {
+                    None
+                };
+                Some(Approval::new(project, draft))
+            }
             None => None,
         };
         if let Some(approval) = &approval {
@@ -4535,7 +4571,7 @@ mod tests {
 
     fn pr_draft() -> Approval {
         Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft: Draft::PrCreate {
                 head: "1-x".into(),
@@ -4572,6 +4608,37 @@ mod tests {
         assert!(err.message.contains("given to another session"), "{}", err.message);
         let key = approval_key(&first, |_| false);
         assert!(gated_by_approval(&approvals, key, &pr_draft(), Some(&id), opened).is_ok());
+    }
+
+    #[test]
+    fn a_confirm_call_asks_from_a_background_chat_or_a_tab_and_spends_an_approval_for_its_own_target() {
+        let approvals = Approvals::default();
+        let remove = |folder: &str| Approval::new(None, Draft::WorktreeRemove { folder: folder.into() });
+        let removed = || Ok(json!({ "removed": "/p/a" }));
+        let chat = Principal::Session(Caller::Chat("s1".into()));
+        let tab = Principal::Session(Caller::Terminal("t1".into()));
+        for asker in [&chat, &tab] {
+            let err = gated_by_approval(&approvals, confirm_key(asker, |_| true), &remove("/p/a"), None, removed);
+            assert_eq!(err.unwrap_err().code, NEEDS_APPROVAL);
+        }
+        let outside = Principal::Outside("outside-k1".into());
+        assert!(gated_by_approval(
+            &approvals,
+            confirm_key(&outside, |_| true),
+            &remove("/p/a"),
+            None,
+            removed
+        )
+        .is_ok());
+        let foreground = confirm_key(&chat, |_| false);
+        assert!(gated_by_approval(&approvals, foreground, &remove("/p/a"), None, removed).is_ok());
+
+        let id = approvals.grant("s1", remove("/p/a"));
+        let key = confirm_key(&chat, |_| true);
+        let elsewhere = gated_by_approval(&approvals, key, &remove("/p/b"), Some(&id), removed).unwrap_err();
+        assert!(elsewhere.message.contains("/p/a"), "{}", elsewhere.message);
+        assert!(gated_by_approval(&approvals, key, &remove("/p/a"), Some(&id), removed).is_ok());
+        assert!(gated_by_approval(&approvals, key, &remove("/p/a"), Some(&id), removed).is_err());
     }
 
     #[test]
@@ -4669,7 +4736,7 @@ mod tests {
 
     fn push_draft() -> Approval {
         Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft: Draft::PrPush {
                 number: 12,
@@ -4712,7 +4779,7 @@ mod tests {
     fn a_review_on_a_moved_head_is_refused_and_keeps_its_approval() {
         let approvals = Approvals::default();
         let review = Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft: Draft::ReviewSubmit {
                 number: 45,
@@ -4776,7 +4843,7 @@ mod tests {
             ))
         };
         let review = |line| Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft: Draft::ReviewSubmit {
                 number: 12,
@@ -5064,7 +5131,7 @@ mod tests {
         let mut mirrored = ask("ask-3", "worker");
         mirrored.shown_in = vec!["worker".into(), "w1".into()];
         mirrored.approval = Some(crate::rpc::approvals::Approval {
-            project: "/p".into(),
+            project: Some("/p".into()),
             submodule_path: None,
             draft: crate::rpc::approvals::Draft::PrMerge {
                 number: 7,

@@ -15,7 +15,7 @@ use crate::rpc::table::{self, Method};
 
 // Under codex-acp's 300s kill of a tool call, see [[concept_blocking_tool_call_ceiling]].
 const BLOCKING_CALL_TIMEOUT_SECS: u64 = 240;
-const PATH_ARGS: [&str; 4] = ["folder", "project", "path", "worktree"];
+const PATH_ARGS: [&str; 6] = ["folder", "project", "path", "worktree", "worktree_path", "repo_path"];
 // An agent reaches for the git and gh it knows unless told; a hint, not a gate.
 const INSTRUCTIONS: &str = "Tori runs this session. Where Tori has a tool for an action, use it instead of the shell: \
 worktree_new to make a worktree (not git worktree add), session_spawn to start another agent, \
@@ -167,12 +167,22 @@ fn relative(value: &Value) -> bool {
     value.as_str().is_some_and(|p| Path::new(p).is_relative())
 }
 
+// An approval's draft and a Topic's members name the folders their call names,
+// so they resolve by the same rule or the approval never matches the call.
 fn has_relative_path(args: &Map<String, Value>) -> bool {
-    PATH_ARGS.iter().any(|key| args.get(*key).is_some_and(relative))
+    let named = |args: &Map<String, Value>| PATH_ARGS.iter().any(|key| args.get(*key).is_some_and(relative));
+    let members = args.get("members").and_then(Value::as_array).into_iter().flatten();
+    named(args)
         || args
             .get("attach")
             .and_then(Value::as_array)
             .is_some_and(|all| all.iter().any(relative))
+        || args
+            .get("approval")
+            .into_iter()
+            .chain(members)
+            .filter_map(Value::as_object)
+            .any(named)
 }
 
 // The same rule the CLI applies, against the caller's folder rather than this
@@ -183,13 +193,22 @@ fn absolutize(args: &mut Map<String, Value>, cwd: &Path) {
             *value = json!(cwd.join(path).to_string_lossy());
         }
     };
-    for key in PATH_ARGS {
-        if let Some(value) = args.get_mut(key) {
-            join(value);
+    let named = |args: &mut Map<String, Value>| {
+        for key in PATH_ARGS {
+            if let Some(value) = args.get_mut(key) {
+                join(value);
+            }
         }
-    }
+    };
+    named(args);
     if let Some(all) = args.get_mut("attach").and_then(Value::as_array_mut) {
         all.iter_mut().for_each(join);
+    }
+    if let Some(draft) = args.get_mut("approval").and_then(Value::as_object_mut) {
+        named(draft);
+    }
+    if let Some(members) = args.get_mut("members").and_then(Value::as_array_mut) {
+        members.iter_mut().filter_map(Value::as_object_mut).for_each(named);
     }
 }
 
@@ -397,6 +416,34 @@ mod tests {
         assert_eq!(refused["result"]["content"][0]["text"], json!("no window"));
         let listed = replies.iter().find(|r| r["id"] == json!(1)).unwrap();
         assert!(listed["result"].get("isError").is_none());
+    }
+
+    #[test]
+    fn a_relative_path_in_an_approval_or_a_member_resolves_like_the_call() {
+        let fake = Fake::start("chat");
+        run(
+            &fake,
+            &[
+                call(
+                    1,
+                    "topic_new",
+                    json!({ "name": "T", "members": [{ "repo_path": "r", "worktree_path": "wt" }] }),
+                ),
+                call(
+                    2,
+                    "ask_create",
+                    json!({ "question": "q", "approval": { "action": "worktree.remove", "folder": "wt" } }),
+                ),
+            ],
+        );
+        assert_eq!(
+            fake.params_of("topic.new"),
+            [json!({ "name": "T", "members": [{ "repo_path": "/w/r", "worktree_path": "/w/wt" }] })]
+        );
+        assert_eq!(
+            fake.params_of("ask.create")[0]["approval"],
+            json!({ "action": "worktree.remove", "folder": "/w/wt" })
+        );
     }
 
     #[test]

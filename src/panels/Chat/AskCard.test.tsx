@@ -129,6 +129,15 @@ describe("an approval card", () => {
     expect(screen.getByText("def456 onto 42-fix")).toBeTruthy();
   });
 
+  it("shows the worktree a removal would take, with no project line", () => {
+    const { container } = render(() => (
+      <AskCard here="worker" ask={approvalAsk({ action: "worktree.remove", folder: "/work/repo-wt" })} />
+    ));
+    expect(screen.getByText("Remove the worktree /work/repo-wt")).toBeTruthy();
+    expect(screen.getByText("Its branch stays")).toBeTruthy();
+    expect(container.textContent).not.toContain("undefined");
+  });
+
   it("still answers with the option picked", async () => {
     render(() => (
       <AskCard

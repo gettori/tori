@@ -11,6 +11,7 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
   const merge = () => (props.approval.action === "pr.merge" ? props.approval : undefined);
   const spawn = () => (props.approval.action === "session.spawn" ? props.approval : undefined);
   const attach = () => (props.approval.action === "pty.attach" ? props.approval : undefined);
+  const remove = () => (props.approval.action === "worktree.remove" ? props.approval : undefined);
   return (
     <div class={styles.askDraft}>
       <Show when={props.approval.submodule_path}>
@@ -89,7 +90,15 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
           </>
         )}
       </Show>
-      <span class={styles.askDraftMeta}>{props.approval.project}</span>
+      <Show when={remove()}>
+        {(remove) => (
+          <>
+            <strong>Remove the worktree {remove().folder}</strong>
+            <span class={styles.askDraftMeta}>Its branch stays</span>
+          </>
+        )}
+      </Show>
+      <Show when={props.approval.project}>{(project) => <span class={styles.askDraftMeta}>{project()}</span>}</Show>
     </div>
   );
 }
