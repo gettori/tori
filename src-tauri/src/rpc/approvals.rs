@@ -86,6 +86,16 @@ pub enum Draft {
         /// The worktree's folder, as passed to worktree.remove.
         folder: String,
     },
+    #[serde(rename = "topic.delete")]
+    TopicDelete {
+        /// The Topic's id, as passed to topic.delete.
+        topic_id: String,
+    },
+    #[serde(rename = "session.close")]
+    SessionClose {
+        /// The live chat session's id, as passed to session.close.
+        id: String,
+    },
 }
 
 impl Draft {
@@ -98,11 +108,16 @@ impl Draft {
             Draft::SessionSpawn { .. } => "session.spawn",
             Draft::PtyAttach { .. } => "pty.attach",
             Draft::WorktreeRemove { .. } => "worktree.remove",
+            Draft::TopicDelete { .. } => "topic.delete",
+            Draft::SessionClose { .. } => "session.close",
         }
     }
 
     pub fn in_project(&self) -> bool {
-        !matches!(self, Draft::WorktreeRemove { .. })
+        !matches!(
+            self,
+            Draft::WorktreeRemove { .. } | Draft::TopicDelete { .. } | Draft::SessionClose { .. }
+        )
     }
 
     // One folder spelled two ways, a trailing slash or a symlink on the way,
@@ -136,6 +151,8 @@ impl Draft {
             Draft::SessionSpawn { agent, mode, folder } => format!("starting {agent} in {mode} in {folder}"),
             Draft::PtyAttach { tab } => format!("typing into terminal {tab}"),
             Draft::WorktreeRemove { folder } => format!("removing the worktree {folder}, keeping its branch"),
+            Draft::TopicDelete { topic_id } => format!("deleting the Topic {topic_id}, keeping its worktrees"),
+            Draft::SessionClose { id } => format!("closing the chat {id}"),
         }
     }
 }
@@ -151,6 +168,8 @@ pub struct Approval {
     /// pull request is in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub submodule_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
 }
 
 impl Approval {
@@ -166,6 +185,7 @@ impl Approval {
             project,
             draft,
             submodule_path,
+            display_name: None,
         }
     }
 
@@ -275,6 +295,7 @@ mod tests {
         Approval {
             project: Some("/p".into()),
             submodule_path: None,
+            display_name: None,
             draft: Draft::PrCreate {
                 head: "1-x".into(),
                 base: "main".into(),
@@ -326,6 +347,7 @@ mod tests {
         let merge = Approval {
             project: Some("/p".into()),
             submodule_path: None,
+            display_name: None,
             draft: Draft::PrMerge {
                 number: 7,
                 method: MergeMethod::Squash,

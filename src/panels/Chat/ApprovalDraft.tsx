@@ -12,6 +12,8 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
   const spawn = () => (props.approval.action === "session.spawn" ? props.approval : undefined);
   const attach = () => (props.approval.action === "pty.attach" ? props.approval : undefined);
   const remove = () => (props.approval.action === "worktree.remove" ? props.approval : undefined);
+  const topicDelete = () => (props.approval.action === "topic.delete" ? props.approval : undefined);
+  const close = () => (props.approval.action === "session.close" ? props.approval : undefined);
   return (
     <div class={styles.askDraft}>
       <Show when={props.approval.submodule_path}>
@@ -95,6 +97,22 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
           <>
             <strong>Remove the worktree {remove().folder}</strong>
             <span class={styles.askDraftMeta}>Its branch stays</span>
+          </>
+        )}
+      </Show>
+      <Show when={topicDelete()}>
+        {(topic) => (
+          <>
+            <strong>Delete the Topic {topic().display_name ?? topic().topic_id}</strong>
+            <span class={styles.askDraftMeta}>Its worktrees and branches stay</span>
+          </>
+        )}
+      </Show>
+      <Show when={close()}>
+        {(close) => (
+          <>
+            <strong>Close the chat {close().display_name ?? close().id}</strong>
+            <span class={styles.askDraftMeta}>Its transcript stays, and it resumes from there</span>
           </>
         )}
       </Show>

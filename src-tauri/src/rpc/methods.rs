@@ -2065,6 +2065,7 @@ impl DaemonBackend {
                         project_of(folder, &crate::config::project_dirs()).unwrap_or_else(|| folder.to_string()),
                     ),
                     submodule_path: None,
+                    display_name: None,
                     draft: Draft::SessionSpawn {
                         agent: agent.to_string(),
                         mode: mode.to_string(),
@@ -2134,6 +2135,20 @@ impl DaemonBackend {
         let locked = super::is_locked(&self.desk.states, &self.autopilot, &self.runner, id);
         may_steer(principal, locked, self.runner.status().session.as_deref())?;
         Ok(host)
+    }
+
+    fn display_name(&self, draft: &Draft) -> Option<String> {
+        match draft {
+            Draft::TopicDelete { topic_id } => crate::topics::list_topics(&crate::topics::Store::default_location())
+                .into_iter()
+                .find(|t| &t.id == topic_id)
+                .map(|t| t.name),
+            Draft::SessionClose { id } => listed_sessions(&self.composer.index, None)
+                .into_iter()
+                .find(|m| &m.id == id)
+                .map(|m| m.name.filter(|n| !n.is_empty()).unwrap_or(m.title)),
+            _ => None,
+        }
     }
 
     fn agent_of(&self, id: &str) -> Option<String> {
@@ -2386,6 +2401,7 @@ impl Backend for DaemonBackend {
     }
 
     fn session_close(&self, principal: &Principal, params: CloseParams) -> Result<Value, RpcError> {
+        reach::may_drive(&live_facts(self), principal, &params.id).map_err(refused)?;
         let host = &self.chats.host;
         if !host.is_live(&params.id) {
             return Err(RpcError::new(
@@ -2732,6 +2748,7 @@ impl Backend for DaemonBackend {
     }
 
     fn session_model(&self, principal: &Principal, params: ModelParams) -> Result<Value, RpcError> {
+        reach::may_drive(&live_facts(self), principal, &params.id).map_err(refused)?;
         self.live_chat(principal, &params.id)?
             .set_model(&params.id, &params.model, params.effort)
             .map_err(refused)?;
@@ -3149,7 +3166,9 @@ impl Backend for DaemonBackend {
                 } else {
                     None
                 };
-                Some(Approval::new(project, draft))
+                let mut approval = Approval::new(project, draft);
+                approval.display_name = self.display_name(&approval.draft);
+                Some(approval)
             }
             None => None,
         };
@@ -4584,6 +4603,7 @@ mod tests {
         Approval {
             project: Some("/p".into()),
             submodule_path: None,
+            display_name: None,
             draft: Draft::PrCreate {
                 head: "1-x".into(),
                 base: "main".into(),
@@ -4749,6 +4769,7 @@ mod tests {
         Approval {
             project: Some("/p".into()),
             submodule_path: None,
+            display_name: None,
             draft: Draft::PrPush {
                 number: 12,
                 head: "1-x".into(),
@@ -4792,6 +4813,7 @@ mod tests {
         let review = Approval {
             project: Some("/p".into()),
             submodule_path: None,
+            display_name: None,
             draft: Draft::ReviewSubmit {
                 number: 45,
                 event: crate::forge::model::ReviewEvent::Comment,
@@ -4856,6 +4878,7 @@ mod tests {
         let review = |line| Approval {
             project: Some("/p".into()),
             submodule_path: None,
+            display_name: None,
             draft: Draft::ReviewSubmit {
                 number: 12,
                 event: ReviewEvent::Approve,
@@ -5144,6 +5167,7 @@ mod tests {
         mirrored.approval = Some(crate::rpc::approvals::Approval {
             project: Some("/p".into()),
             submodule_path: None,
+            display_name: None,
             draft: crate::rpc::approvals::Draft::PrMerge {
                 number: 7,
                 method: crate::forge::MergeMethod::Squash,
