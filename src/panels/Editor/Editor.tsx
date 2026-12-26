@@ -311,6 +311,7 @@ import { purgeTabsUnder } from "./purgeTabs";
 import { searchBufferRoots, searchTabTitle } from "./searchResultsStore";
 import { renameTabsUnder, repoint, retargetCleanTabs } from "./renameTabs";
 import {
+  diffTabId,
   isSyntheticId,
   parseCommitDiffArg,
   parseCheckpointDiffArg,
@@ -1547,7 +1548,11 @@ export default function Editor(props: {
         setPendingFileOpen(null);
         if (expired) return;
         void fileRestore(w).then(() => {
-          if (ws() === w) emitWith<OpenInEditor>(OPEN_IN_EDITOR, { path: want.path, line: want.line });
+          if (ws() !== w) return;
+          const diff = want.diff;
+          const at = diff && roots.find((r) => isUnderPath(want.path, r));
+          const path = diff && at ? diffTabId(at, want.path.slice(at.length + 1), diff.staged) : want.path;
+          emitWith<OpenInEditor>(OPEN_IN_EDITOR, { path, line: want.line });
         });
       });
     },
