@@ -19,6 +19,7 @@ export type AskApproval = { project?: string; submodule_path?: string; display_n
   | { action: "pty.attach"; tab: string }
   | { action: "worktree.remove"; folder: string }
   | { action: "topic.delete"; topic_id: string }
+  | { action: "topic.member.demote"; topic_id: string; repo_path: string }
   | { action: "session.close"; id: string }
 );
 

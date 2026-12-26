@@ -13,6 +13,7 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
   const attach = () => (props.approval.action === "pty.attach" ? props.approval : undefined);
   const remove = () => (props.approval.action === "worktree.remove" ? props.approval : undefined);
   const topicDelete = () => (props.approval.action === "topic.delete" ? props.approval : undefined);
+  const demote = () => (props.approval.action === "topic.member.demote" ? props.approval : undefined);
   const close = () => (props.approval.action === "session.close" ? props.approval : undefined);
   return (
     <div class={styles.askDraft}>
@@ -105,6 +106,16 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
           <>
             <strong>Delete the Topic {topic().display_name ?? topic().topic_id}</strong>
             <span class={styles.askDraftMeta}>Its worktrees and branches stay</span>
+          </>
+        )}
+      </Show>
+      <Show when={demote()}>
+        {(demote) => (
+          <>
+            <strong>
+              Remove the worktree of {demote().repo_path} in the Topic {demote().display_name ?? demote().topic_id}
+            </strong>
+            <span class={styles.askDraftMeta}>It stays in the Topic as a reference, and its branch stays</span>
           </>
         )}
       </Show>

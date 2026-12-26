@@ -146,6 +146,22 @@ describe("an approval card", () => {
     expect(screen.getByText("Its worktrees and branches stay")).toBeTruthy();
   });
 
+  it("names the member and the Topic a demote would take the worktree from", () => {
+    render(() => (
+      <AskCard
+        here="worker"
+        ask={approvalAsk({
+          action: "topic.member.demote",
+          topic_id: "t-1",
+          repo_path: "/r/api",
+          display_name: "Billing",
+        })}
+      />
+    ));
+    expect(screen.getByText("Remove the worktree of /r/api in the Topic Billing")).toBeTruthy();
+    expect(screen.getByText("It stays in the Topic as a reference, and its branch stays")).toBeTruthy();
+  });
+
   it("names the chat a close would end, falling back to its id", () => {
     render(() => <AskCard here="worker" ask={approvalAsk({ action: "session.close", id: "s-9" })} />);
     expect(screen.getByText("Close the chat s-9")).toBeTruthy();
