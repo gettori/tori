@@ -29,6 +29,7 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
   const accept = () => (props.approval.action === "chat.request.accept" ? props.approval : undefined);
   const discard = () => (props.approval.action === "chat.request.discard" ? props.approval : undefined);
   const unlink = () => (props.approval.action === "session.unlink" ? props.approval : undefined);
+  const convert = () => (props.approval.action === "layout.convert" ? props.approval : undefined);
   const savedAt = (ts: number) => new Date(ts).toLocaleString();
   const close = () => (props.approval.action === "session.close" ? props.approval : undefined);
   return (
@@ -260,6 +261,16 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
           <>
             <strong>Unlink {u().display_name ?? `${u().a} and ${u().b}`}</strong>
             <span class={styles.askDraftMeta}>Their agents need you again to reach each other</span>
+          </>
+        )}
+      </Show>
+      <Show when={convert()}>
+        {(c) => (
+          <>
+            <strong>Convert {c().project} to the worktree layout</strong>
+            <span class={styles.askDraftMeta}>
+              Its git moves to .bare and the checkout becomes a worktree. Undo puts it back
+            </span>
           </>
         )}
       </Show>

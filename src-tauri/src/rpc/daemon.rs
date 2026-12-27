@@ -861,6 +861,9 @@ struct DaemonScreen(Weak<Daemon>);
 
 // `window.open` waits on the webview, which may still be loading.
 const SCREEN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const LAYOUT_WAIT: std::time::Duration = super::LAYOUT_WAIT.saturating_add(std::time::Duration::from_secs(20));
+// A pack call may fetch the catalog, and an install downloads the pack and the server Tori manages with it.
+const PACK_WAIT: std::time::Duration = std::time::Duration::from_secs(180);
 // A removal runs the project's teardown command first, which may take its whole limit.
 const REMOVE_WAIT: std::time::Duration =
     crate::setup::TEARDOWN_LIMIT.saturating_add(std::time::Duration::from_secs(30));
@@ -869,10 +872,11 @@ impl super::methods::Screen for DaemonScreen {
     fn request(&self, method: &str, params: Value) -> Result<Value, RpcError> {
         let window = self.0.upgrade().and_then(|d| d.window());
         let window = window.ok_or_else(|| RpcError::new(REFUSED, NO_WINDOW))?;
-        let wait = if method == "worktree.remove" {
-            REMOVE_WAIT
-        } else {
-            SCREEN_WAIT
+        let wait = match method {
+            "worktree.remove" => REMOVE_WAIT,
+            "layout.convert" => LAYOUT_WAIT,
+            m if m.starts_with("packs.") => PACK_WAIT,
+            _ => SCREEN_WAIT,
         };
         window.call("screen", json!({ "method": method, "params": params }), wait)
     }

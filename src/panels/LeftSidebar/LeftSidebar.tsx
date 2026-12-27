@@ -2173,9 +2173,14 @@ export default function LeftSidebar(props: {
       (v) => [v, null] as const,
       (e) => [null, String(e)] as const,
     );
-    const running = await countRunningAgents(p.path);
-    const unsaved = unsavedUnder(p.path).length;
-    const blockers = [
+    const blockers = await convertBlockers(p.path);
+    setConvertReq((r) => (r?.p === p ? { ...r, preview, refusal, blockers } : r));
+  }
+
+  async function convertBlockers(path: string): Promise<string[]> {
+    const running = await countRunningAgents(path);
+    const unsaved = unsavedUnder(path).length;
+    return [
       ...(running
         ? [
             `${running} terminal or agent tab${running === 1 ? " is" : "s are"} running in this project. Close ${running === 1 ? "it" : "them"} first.`,
@@ -2187,19 +2192,23 @@ export default function LeftSidebar(props: {
           ]
         : []),
     ];
-    setConvertReq((r) => (r?.p === p ? { ...r, preview, refusal, blockers } : r));
   }
 
   // The checkout's tabs, breakpoints and tree state follow it into the new
   // folder rather than being purged: nothing was deleted, only moved.
+  async function runConversion(path: string): Promise<ConversionPreview> {
+    const done = await invoke<ConversionPreview>("convert_to_worktree_layout", { projectPath: path });
+    moveWorkspaces([{ from: path, to: `${path}/${done.leaf}` }, ...done.tori]);
+    return done;
+  }
+
   async function confirmConvert() {
     const req = convertReq();
     if (!req?.preview) return;
     const { p } = req;
     setConvertReq({ ...req, busy: true });
     try {
-      const done = await invoke<ConversionPreview>("convert_to_worktree_layout", { projectPath: p.path });
-      moveWorkspaces([{ from: p.path, to: `${p.path}/${done.leaf}` }, ...done.tori]);
+      const done = await runConversion(p.path);
       setConvertReq(null);
       await loadConfig();
       selectUnitIn(p, (u) => u.branch === done.branch);
@@ -2234,6 +2243,19 @@ export default function LeftSidebar(props: {
       setRestoreReq(null);
       setError(errorText(e));
     }
+  }
+
+  async function convertForAgent(path: string, undo: boolean): Promise<unknown> {
+    if (undo) {
+      await invoke("undo_conversion", { projectPath: path });
+      await loadConfig();
+      return {};
+    }
+    const blockers = await convertBlockers(path);
+    if (blockers.length) throw new Error(blockers.join(" "));
+    const done = await runConversion(path);
+    await loadConfig();
+    return done;
   }
 
   async function undoConversion(p: Project) {
@@ -4050,6 +4072,7 @@ export default function LeftSidebar(props: {
   let unlistenNavDraft: UnlistenFn | undefined;
   let unlistenNavPurge: UnlistenFn | undefined;
   let unlistenNavMoved: UnlistenFn | undefined;
+  let unlistenLayout: UnlistenFn | undefined;
   let unlistenPrWatches: UnlistenFn | undefined;
   let unlistenFetchDone: UnlistenFn | undefined;
   let unlistenBaseChanged: UnlistenFn | undefined;
@@ -4106,6 +4129,13 @@ export default function LeftSidebar(props: {
     });
     // A project an agent moved into a space: its tabs follow, as on a Move to.
     unlistenNavMoved = await listen<{ moves: PathMove[] }>("nav://moved", (e) => moveWorkspaces(e.payload.moves));
+    unlistenLayout = await listen<{ id: number; project: string; undo: boolean }>("layout://convert", (e) => {
+      const { id, project, undo } = e.payload;
+      void convertForAgent(project, undo).then(
+        (result) => invoke("layout_reply", { id, result, error: null }),
+        (err) => invoke("layout_reply", { id, result: null, error: errorText(err) }),
+      );
+    });
     // Window refocus re-probes so a dot clears promptly after e.g. a Ctrl+C
     // exit-to-shell that happened while the window was unfocused (its own
     // transcript write, if any, may already have been debounced away).
@@ -4182,6 +4212,7 @@ export default function LeftSidebar(props: {
     unlistenNavDraft?.();
     unlistenNavPurge?.();
     unlistenNavMoved?.();
+    unlistenLayout?.();
     unlistenFetchDone?.();
     unlistenBaseChanged?.();
     unlistenRadar?.();

@@ -740,6 +740,7 @@ pub fn run() {
             artifacts::artifact_get,
             artifacts::artifact_list,
             rpc::artifact_rename,
+            rpc::layout_reply,
             rpc::artifact_delete,
             local_history::local_history_note,
             local_history::local_history_list,

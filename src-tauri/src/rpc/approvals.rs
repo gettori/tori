@@ -202,6 +202,11 @@ pub enum Draft {
         /// The other.
         b: String,
     },
+    #[serde(rename = "layout.convert")]
+    LayoutConvert {
+        /// The project folder, as passed to layout.convert.
+        project: String,
+    },
     #[serde(rename = "session.close")]
     SessionClose {
         /// The live chat session's id, as passed to session.close.
@@ -235,6 +240,7 @@ impl Draft {
             Draft::ChatRequestAccept { .. } => "chat.request.accept",
             Draft::ChatRequestDiscard { .. } => "chat.request.discard",
             Draft::SessionUnlink { .. } => "session.unlink",
+            Draft::LayoutConvert { .. } => "layout.convert",
             Draft::SessionClose { .. } => "session.close",
         }
     }
@@ -254,6 +260,7 @@ impl Draft {
                 | Draft::ChatRequestAccept { .. }
                 | Draft::ChatRequestDiscard { .. }
                 | Draft::SessionUnlink { .. }
+                | Draft::LayoutConvert { .. }
                 | Draft::SessionClose { .. }
         )
     }
@@ -286,6 +293,9 @@ impl Draft {
             Draft::RescueRestore { repo, id } => Draft::RescueRestore {
                 repo: settled_path(&repo),
                 id,
+            },
+            Draft::LayoutConvert { project } => Draft::LayoutConvert {
+                project: settled_path(&project),
             },
             Draft::SessionUnlink { a, b } if b < a => Draft::SessionUnlink { a: b, b: a },
             other => other,
@@ -345,6 +355,7 @@ impl Draft {
             }
             Draft::ChatRequestDiscard { session, id } => format!("discarding the waiting message {id} for {session}"),
             Draft::SessionUnlink { a, b } => format!("unlinking the chats {a} and {b}"),
+            Draft::LayoutConvert { project } => format!("converting {project} to the worktree layout"),
             Draft::SessionClose { id } => format!("closing the chat {id}"),
         }
     }

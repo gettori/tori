@@ -32,10 +32,11 @@ use super::server::{
     ArtifactDeleteParams, ArtifactRenameParams, BackstopListParams, BackstopRestoreParams, ChatDeleteParams,
     ChatNewParams, ChatRequestAcceptParams, ChatRequestDiscardParams, ChatRequestsParams, FolderAttachParams,
     FolderDetachParams, FolderNewParams, HistoryListParams, HistoryRestoreParams, IssueForgetParams, IssueRecordParams,
-    IssueReposParams, IssueReposSetParams, PrCommentParams, PrListParams, PrNumberParams, PrThreadReplyParams,
-    PrThreadResolveParams, PrThreadsParams, ProjectIconSetParams, ProjectMoveParams, ProjectRemoveParams,
-    RelationsParams, RescueListParams, RescueRestoreParams, RunStartParams, RunStopParams, SecondOpinionListParams,
-    SecondOpinionRunParams, SessionUnlinkParams, SharedFileParams, SharedListParams,
+    IssueReposParams, IssueReposSetParams, LayoutConvertParams, LayoutUndoParams, PackParams, PrCommentParams,
+    PrListParams, PrNumberParams, PrThreadReplyParams, PrThreadResolveParams, PrThreadsParams, ProjectIconSetParams,
+    ProjectMoveParams, ProjectRemoveParams, RelationsParams, RescueListParams, RescueRestoreParams, RunStartParams,
+    RunStopParams, SecondOpinionListParams, SecondOpinionRunParams, SessionUnlinkParams, SharedFileParams,
+    SharedListParams,
 };
 use super::server::{
     AttemptNewParams, ChatCallParams, ChatOp, SpaceOrderParams, SpaceParams, TopicIdParams, TopicIssueParams,
@@ -2268,6 +2269,23 @@ impl DaemonBackend {
         }
     }
 
+    // The git dir moved under every folder involved, so this process's caches of it go too.
+    fn forget_layout(&self, project: &str, done: &Value) {
+        self.composer.projects.evict(Path::new(project));
+        crate::exec::forget_common_dir(project);
+        let moved = ["tori", "nested"]
+            .iter()
+            .flat_map(|k| done[*k].as_array().into_iter().flatten())
+            .flat_map(|m| [m["from"].as_str(), m["to"].as_str()])
+            .chain(done["outside"].as_array().into_iter().flatten().map(Value::as_str));
+        for path in moved.flatten() {
+            crate::exec::forget_common_dir(path);
+        }
+        for worktree in crate::worktree::list_worktrees_body(project.to_string()).unwrap_or_default() {
+            crate::exec::forget_common_dir(&worktree.path);
+        }
+    }
+
     fn session_name(&self, id: &str) -> String {
         listed_sessions(&self.composer.index, None)
             .into_iter()
@@ -3732,6 +3750,32 @@ impl Backend for DaemonBackend {
         let project = shared_project(&params.worktree)?;
         let dropped = crate::shared::shared_keep_in(project, params.worktree, params.name).map_err(refused)?;
         Ok(json!({ "dropped": dropped }))
+    }
+
+    fn pack_list(&self) -> Result<Value, RpcError> {
+        self.screen.request("packs.catalog", json!({}))
+    }
+
+    fn pack_change(&self, method: &str, params: PackParams) -> Result<Value, RpcError> {
+        self.screen
+            .request(method, json!({ "kind": params.kind, "id": params.id }))
+    }
+
+    fn layout_convert(&self, params: LayoutConvertParams) -> Result<Value, RpcError> {
+        self.refuse_busy_under(&params.project)?;
+        let done = self
+            .screen
+            .request("layout.convert", json!({ "project": params.project, "undo": false }));
+        self.forget_layout(&params.project, done.as_ref().unwrap_or(&Value::Null));
+        done
+    }
+
+    fn layout_undo(&self, params: LayoutUndoParams) -> Result<Value, RpcError> {
+        let done = self
+            .screen
+            .request("layout.convert", json!({ "project": params.project, "undo": true }));
+        self.forget_layout(&params.project, &Value::Null);
+        done.map(|_| json!({ "undone": params.project }))
     }
 
     fn artifact_list(&self) -> Result<Value, RpcError> {
