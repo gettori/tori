@@ -35,7 +35,8 @@ use super::server::{
 };
 use super::server::{
     ChatDeleteParams, ChatNewParams, FolderAttachParams, FolderDetachParams, FolderNewParams, ProjectIconSetParams,
-    ProjectMoveParams, ProjectRemoveParams,
+    ProjectMoveParams, ProjectRemoveParams, RunStartParams, RunStopParams, SecondOpinionListParams,
+    SecondOpinionRunParams,
 };
 use super::states::{SessionState, SessionStates};
 use super::table::CallerKind;
@@ -2674,6 +2675,52 @@ impl Backend for DaemonBackend {
             "set_topic_issue",
             json!({ "topic_id": params.topic_id, "issue": params.issue }),
         )
+    }
+
+    fn run_list(&self) -> Result<Value, RpcError> {
+        self.screen.request("run.list", json!({}))
+    }
+
+    fn run_start(&self, params: RunStartParams) -> Result<Value, RpcError> {
+        let project = crate::config::project_of_folder(params.worktree.clone())
+            .ok_or_else(|| refused(format!("{} is not in a Tori project", params.worktree)))?;
+        self.screen
+            .request("run.start", json!({ "project": project, "worktree": params.worktree }))
+    }
+
+    fn run_stop(&self, params: RunStopParams) -> Result<Value, RpcError> {
+        self.screen.request("run.stop", json!({ "worktree": params.worktree }))
+    }
+
+    fn second_opinion_run(&self, principal: &Principal, params: SecondOpinionRunParams) -> Result<Value, RpcError> {
+        let own = match principal {
+            Principal::Session(Caller::Chat(id)) => Some(id.clone()),
+            _ => None,
+        };
+        let session = or_callers(params.session, || own, "session")?;
+        reach::may_read(&live_facts(self), principal, &session).map_err(refused)?;
+        let agent = match params.agent {
+            Some(agent) => agent,
+            None => crate::chat::side::read_only_agents()
+                .into_iter()
+                .next()
+                .ok_or_else(|| refused("no agent here has a read-only mode to review with".into()))?,
+        };
+        crate::second_opinion::run_in(
+            &self.desk.ui,
+            &self.chats,
+            &self.composer.index,
+            session.clone(),
+            agent.clone(),
+            params.profile,
+        )
+        .map_err(refused)?;
+        Ok(json!({ "session": session, "reviewer": agent }))
+    }
+
+    fn second_opinion_list(&self, principal: &Principal, params: SecondOpinionListParams) -> Result<Value, RpcError> {
+        let folder = or_callers(params.folder, || self.identity(principal).cwd, "folder")?;
+        to_json(crate::second_opinion::list_in(&self.composer.index, folder))
     }
 
     fn folder_new(&self, params: FolderNewParams) -> Result<Value, RpcError> {

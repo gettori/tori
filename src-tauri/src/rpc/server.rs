@@ -443,6 +443,38 @@ pub struct AccountsListParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct RunStartParams {
+    /// The worktree to run its project's run command in.
+    pub worktree: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunStopParams {
+    /// The worktree whose run to stop.
+    pub worktree: String,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecondOpinionRunParams {
+    /// The session whose work since its review mark to review, the calling chat when left out.
+    pub session: Option<String>,
+    /// The reviewing agent, one with a read-only mode; the first such agent when left out.
+    pub agent: Option<String>,
+    /// The account it runs under, the agent's default when left out.
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecondOpinionListParams {
+    /// The folder whose reviews to list, the caller's own when left out.
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FolderNewParams {
     /// The space's folder, a space's `path` from `projects.list`.
     pub space_path: String,
@@ -1352,6 +1384,11 @@ pub trait Backend: Send + Sync {
     fn topic_member_retry(&self, params: TopicMemberParams) -> Result<Value, RpcError>;
     fn topic_member_move(&self, params: TopicMemberMoveParams) -> Result<Value, RpcError>;
     fn topic_issue(&self, params: TopicIssueParams) -> Result<Value, RpcError>;
+    fn run_list(&self) -> Result<Value, RpcError>;
+    fn run_start(&self, params: RunStartParams) -> Result<Value, RpcError>;
+    fn run_stop(&self, params: RunStopParams) -> Result<Value, RpcError>;
+    fn second_opinion_run(&self, principal: &Principal, params: SecondOpinionRunParams) -> Result<Value, RpcError>;
+    fn second_opinion_list(&self, principal: &Principal, params: SecondOpinionListParams) -> Result<Value, RpcError>;
     fn folder_new(&self, params: FolderNewParams) -> Result<Value, RpcError>;
     fn project_remove(&self, params: ProjectRemoveParams) -> Result<Value, RpcError>;
     fn project_move(&self, params: ProjectMoveParams) -> Result<Value, RpcError>;
@@ -1926,6 +1963,21 @@ pub mod tests {
         }
         fn topic_issue(&self, p: TopicIssueParams) -> Result<Value, RpcError> {
             Ok(json!({ "issue": p.issue.map(|i| i.key) }))
+        }
+        fn run_list(&self) -> Result<Value, RpcError> {
+            Ok(json!([]))
+        }
+        fn run_start(&self, p: RunStartParams) -> Result<Value, RpcError> {
+            Ok(json!({ "worktree": p.worktree }))
+        }
+        fn run_stop(&self, p: RunStopParams) -> Result<Value, RpcError> {
+            Ok(json!({ "stopped": p.worktree }))
+        }
+        fn second_opinion_run(&self, _: &Principal, p: SecondOpinionRunParams) -> Result<Value, RpcError> {
+            Ok(json!({ "session": p.session }))
+        }
+        fn second_opinion_list(&self, _: &Principal, p: SecondOpinionListParams) -> Result<Value, RpcError> {
+            Ok(json!({ "folder": p.folder }))
         }
         fn folder_new(&self, p: FolderNewParams) -> Result<Value, RpcError> {
             Ok(json!({ "path": p.name }))
@@ -2937,6 +2989,11 @@ pub mod tests {
                 "accounts.list",
                 "project.icon",
                 "project.icon.set",
+                "run.list",
+                "run.start",
+                "run.stop",
+                "second_opinion.run",
+                "second_opinion.list",
                 "folder.new",
                 "project.move",
                 "folder.attach",
