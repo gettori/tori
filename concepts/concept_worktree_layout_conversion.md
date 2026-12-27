@@ -1,8 +1,8 @@
 ---
 summary: a plain clone converts in place by staging its files, going bare, then adding the worktree, with a per-step journal for undo
 status: current
-updated: 2026-11-07
-source: "gettori/tickets#74, convert a plain clone to the bare plus worktree layout (personal/tori, branch phase-1-block-2); src-tauri/src/convert.rs; commits 36635567, 42a2de53; fit any base folder plan (branch move-any-folder-or-project-to-space), commit 0dcef3f6"
+updated: 2026-12-27
+source: "gettori/tickets#74, convert a plain clone to the bare plus worktree layout (personal/tori, branch phase-1-block-2); src-tauri/src/convert.rs; commits 36635567, 42a2de53; fit any base folder plan (branch move-any-folder-or-project-to-space), commit 0dcef3f6; agent path from gettori/tickets#110 (branch agent-mcp-tools), src/panels/LeftSidebar (convertForAgent), src-tauri/src/rpc/mod.rs (layout_in_sidebar, layout_reply)"
 ---
 
 # Worktree layout conversion
@@ -37,6 +37,10 @@ The journal records the last step begun and a `repointed` flag. Every undo step 
 
 The frontend refuses while any tab is live or any file unsaved (the quit stash included), then moves the editor state with [[concept_workspace_move]] instead of purging it. Earlier agent sessions stay keyed to the old cwd; the dialog says so rather than aliasing them.
 
+## The agent path
+
+`layout.convert {project}` is a confirm row ([[component_tori_mcp]]). The daemon first refuses while anything under the folder is busy (`refuse_busy_under`), then asks the window, which emits `layout://convert` to the sidebar ([[concept_daemon_asks_the_window]]). The sidebar's `convertForAgent` runs the same `convertBlockers` and `runConversion` the dialog uses, so an agent's conversion refuses and moves editor state exactly as a click does, and answers through `layout_reply`. `layout.undo` takes the same route with no gate. After either, whether it worked or not, the daemon forgets the cached layout and common dir for the project, the moved folders and every listed worktree, since a half done conversion leaves any of them stale.
+
 ## Related
 
 - [[concept_space_move]] Move here converts after the move
@@ -44,3 +48,4 @@ The frontend refuses while any tab is live or any file unsaved (the quit stash i
 - [[concept_workspace_move]] the frontend half
 - [[component_project_discovery]] the `converting` kind
 - [[adr_sidebar_project_manager]] native ops, and the deferred convert this delivers
+- [[concept_daemon_asks_the_window]] the route an agent's convert takes
