@@ -367,7 +367,7 @@ pub struct IssueRepos {
     pub effective: Vec<String>,
 }
 
-fn issue_repos_of(project_path: &str, sources: &[IssueQuery]) -> IssueRepos {
+pub fn issue_repos_of(project_path: &str, sources: &[IssueQuery]) -> IssueRepos {
     let effective = effective_repos(project_path, sources);
     IssueRepos {
         origin: origin_of(project_path),
@@ -398,14 +398,19 @@ fn keeps_every_source(project_path: &str, next: &[String], sources: &[IssueQuery
 
 #[tauri::command(async)]
 pub fn issue_repos_set(project_path: String, repos: Vec<String>) -> Result<IssueRepos, String> {
-    let next = repos::normalize(&repos)?;
+    repos::normalize(&repos)?;
     let sources = contract_sources(&project_path).map_err(|_| {
         "Tori could not check this project's autopilot sources, so the list was not saved. Try again in a moment."
             .to_string()
     })?;
-    keeps_every_source(&project_path, &next, &sources)?;
-    repos::save(&project_path, &next)?;
-    Ok(issue_repos_of(&project_path, &[]))
+    set_repos(&project_path, &repos, &sources)
+}
+
+pub fn set_repos(project_path: &str, repos: &[String], sources: &[IssueQuery]) -> Result<IssueRepos, String> {
+    let next = repos::normalize(repos)?;
+    keeps_every_source(project_path, &next, sources)?;
+    repos::save(project_path, &next)?;
+    Ok(issue_repos_of(project_path, &[]))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

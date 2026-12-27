@@ -16,6 +16,7 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
   const demote = () => (props.approval.action === "topic.member.demote" ? props.approval : undefined);
   const removeProject = () => (props.approval.action === "project.remove" ? props.approval : undefined);
   const deleteChat = () => (props.approval.action === "chat.delete" ? props.approval : undefined);
+  const deleteArtifact = () => (props.approval.action === "artifact.delete" ? props.approval : undefined);
   const close = () => (props.approval.action === "session.close" ? props.approval : undefined);
   return (
     <div class={styles.askDraft}>
@@ -136,6 +137,14 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
             <span class={styles.askDraftMeta}>
               Its conversation and the files it made go. This cannot be undone. Its artifacts stay in the Library
             </span>
+          </>
+        )}
+      </Show>
+      <Show when={deleteArtifact()}>
+        {(artifact) => (
+          <>
+            <strong>Delete the artifact {artifact().display_name ?? artifact().id}</strong>
+            <span class={styles.askDraftMeta}>Every version of it goes. This cannot be undone</span>
           </>
         )}
       </Show>

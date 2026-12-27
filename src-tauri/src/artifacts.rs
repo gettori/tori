@@ -400,7 +400,7 @@ pub enum Op {
     Read { id: String },
 }
 
-fn written(meta: &Meta) -> Value {
+pub fn written(meta: &Meta) -> Value {
     json!({ "id": meta.id, "title": meta.title, "kind": meta.kind, "version": meta.newest().n })
 }
 
@@ -470,7 +470,7 @@ pub fn artifact_list() -> Vec<Listed> {
     listed(Store::shared(), &crate::chats::root())
 }
 
-fn listed(store: &Store, chats_root: &Path) -> Vec<Listed> {
+pub fn listed(store: &Store, chats_root: &Path) -> Vec<Listed> {
     store
         .list(None)
         .into_iter()

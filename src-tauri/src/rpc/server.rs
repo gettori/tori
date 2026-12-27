@@ -756,6 +756,42 @@ pub struct IssueGetParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct IssueRecordParams {
+    /// The issue's key, the number on GitHub, or its URL.
+    pub key: String,
+    /// The local branch the issue is for.
+    pub branch: String,
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IssueForgetParams {
+    /// The branch whose issue Tori forgets.
+    pub branch: String,
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IssueReposParams {
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IssueReposSetParams {
+    /// Every repo the project reads issues from, as owner/name. An empty list reads the project's own origin.
+    pub repos: Vec<String>,
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PrWatchParams {
     /// The pull request's number, or its URL.
     pub key: String,
@@ -972,6 +1008,24 @@ pub struct ArtifactEditParams {
 pub struct ArtifactReadParams {
     /// The id artifact_create returned.
     pub id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactRenameParams {
+    /// The artifact's id, as artifact_list answers it.
+    pub id: String,
+    /// Its new title.
+    pub title: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactDeleteParams {
+    /// The artifact's id, as artifact_list answers it.
+    pub id: String,
+    /// From an Approve on an approval ask for this delete; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1434,12 +1488,19 @@ pub trait Backend: Send + Sync {
     fn ask_create(&self, principal: &Principal, params: AskParams) -> Result<Value, RpcError>;
     fn plan_set(&self, session: &str, params: PlanSetParams) -> Result<Value, RpcError>;
     fn artifact(&self, principal: &Principal, op: crate::artifacts::Op) -> Result<Value, RpcError>;
+    fn artifact_list(&self) -> Result<Value, RpcError>;
+    fn artifact_rename(&self, params: ArtifactRenameParams) -> Result<Value, RpcError>;
+    fn artifact_delete(&self, params: ArtifactDeleteParams) -> Result<Value, RpcError>;
     fn topic_member_promote(&self, session: &str, params: TopicPromoteParams) -> Result<Value, RpcError>;
     fn ask_wait(&self, params: AskWaitParams) -> Result<Value, RpcError>;
     fn ask_answer(&self, principal: &Principal, params: AskAnswerParams) -> Result<Value, RpcError>;
     fn issues_assigned(&self, principal: &Principal, params: IssuesAssignedParams) -> Result<Value, RpcError>;
     fn issue_get(&self, principal: &Principal, params: IssueGetParams) -> Result<Value, RpcError>;
     fn issue_link_branch(&self, principal: &Principal, params: LinkBranchParams) -> Result<Value, RpcError>;
+    fn issue_record(&self, principal: &Principal, params: IssueRecordParams) -> Result<Value, RpcError>;
+    fn issue_forget(&self, principal: &Principal, params: IssueForgetParams) -> Result<Value, RpcError>;
+    fn issue_repos(&self, principal: &Principal, params: IssueReposParams) -> Result<Value, RpcError>;
+    fn issue_repos_set(&self, principal: &Principal, params: IssueReposSetParams) -> Result<Value, RpcError>;
     fn pr_get(&self, principal: &Principal, params: PrGetParams) -> Result<Value, RpcError>;
     fn pr_check_log(&self, principal: &Principal, params: PrCheckLogParams) -> Result<Value, RpcError>;
     fn pr_create(&self, principal: &Principal, params: PrCreateParams) -> Result<Value, RpcError>;
@@ -1978,6 +2039,27 @@ pub mod tests {
         }
         fn second_opinion_list(&self, _: &Principal, p: SecondOpinionListParams) -> Result<Value, RpcError> {
             Ok(json!({ "folder": p.folder }))
+        }
+        fn artifact_list(&self) -> Result<Value, RpcError> {
+            Ok(json!([]))
+        }
+        fn artifact_rename(&self, p: ArtifactRenameParams) -> Result<Value, RpcError> {
+            Ok(json!({ "id": p.id, "title": p.title }))
+        }
+        fn artifact_delete(&self, p: ArtifactDeleteParams) -> Result<Value, RpcError> {
+            Ok(json!({ "deleted": p.id }))
+        }
+        fn issue_record(&self, _: &Principal, p: IssueRecordParams) -> Result<Value, RpcError> {
+            Ok(json!({ "branch": p.branch, "key": p.key }))
+        }
+        fn issue_forget(&self, _: &Principal, p: IssueForgetParams) -> Result<Value, RpcError> {
+            Ok(json!({ "branch": p.branch }))
+        }
+        fn issue_repos(&self, _: &Principal, p: IssueReposParams) -> Result<Value, RpcError> {
+            Ok(json!({ "project": p.project }))
+        }
+        fn issue_repos_set(&self, _: &Principal, p: IssueReposSetParams) -> Result<Value, RpcError> {
+            Ok(json!({ "repos": p.repos }))
         }
         fn folder_new(&self, p: FolderNewParams) -> Result<Value, RpcError> {
             Ok(json!({ "path": p.name }))
@@ -2978,11 +3060,17 @@ pub mod tests {
                 "worktree.new",
                 "issues.assigned",
                 "issues.get",
+                "issues.record",
+                "issues.forget",
+                "issues.repos",
+                "issues.repos.set",
                 "checkpoints.list",
                 "checkpoint.diff",
                 "checkpoint.revert",
                 "session.spawn",
                 "attachment.write",
+                "artifact.list",
+                "artifact.rename",
                 "ask.answer",
                 "projects.list",
                 "agents.list",
