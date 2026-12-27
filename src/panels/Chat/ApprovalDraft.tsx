@@ -9,6 +9,12 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
   const review = () => (props.approval.action === "review.submit" ? props.approval : undefined);
   const push = () => (props.approval.action === "pr.push" ? props.approval : undefined);
   const merge = () => (props.approval.action === "pr.merge" ? props.approval : undefined);
+  const reply = () => (props.approval.action === "pr.thread.reply" ? props.approval : undefined);
+  const resolve = () => (props.approval.action === "pr.thread.resolve" ? props.approval : undefined);
+  const comment = () => (props.approval.action === "pr.comment" ? props.approval : undefined);
+  const update = () => (props.approval.action === "pr.update_branch" ? props.approval : undefined);
+  const reopen = () => (props.approval.action === "pr.reopen" ? props.approval : undefined);
+  const lineOf = (line: number | null) => (line == null ? " (outdated)" : `:${line}`);
   const spawn = () => (props.approval.action === "session.spawn" ? props.approval : undefined);
   const attach = () => (props.approval.action === "pty.attach" ? props.approval : undefined);
   const remove = () => (props.approval.action === "worktree.remove" ? props.approval : undefined);
@@ -68,6 +74,53 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
           </>
         )}
       </Show>
+      <Show when={reply()}>
+        {(reply) => (
+          <>
+            <strong>Reply on pull request {reply().number}</strong>
+            <span class={styles.askDraftMeta}>
+              {reply().path}
+              {lineOf(reply().line)}
+            </span>
+            <pre class={styles.askDraftBody}>{reply().body}</pre>
+          </>
+        )}
+      </Show>
+      <Show when={resolve()}>
+        {(resolve) => (
+          <>
+            <strong>
+              {resolve().resolved ? "Resolve" : "Reopen"} a thread on pull request {resolve().number}
+            </strong>
+            <span class={styles.askDraftMeta}>
+              {resolve().path}
+              {lineOf(resolve().line)}
+            </span>
+          </>
+        )}
+      </Show>
+      <Show when={comment()}>
+        {(comment) => (
+          <>
+            <strong>Comment on pull request {comment().number}</strong>
+            <span class={styles.askDraftMeta}>
+              {comment().comment.path}:{comment().comment.startLine == null ? "" : `${comment().comment.startLine}-`}
+              {comment().comment.line}
+              {comment().comment.side === "LEFT" ? " (base)" : ""} at {comment().commit_id}
+            </span>
+            <pre class={styles.askDraftBody}>{comment().comment.body}</pre>
+          </>
+        )}
+      </Show>
+      <Show when={update()}>
+        {(update) => (
+          <>
+            <strong>Update the branch of pull request {update().number}</strong>
+            <span class={styles.askDraftMeta}>The host merges the base branch into its head</span>
+          </>
+        )}
+      </Show>
+      <Show when={reopen()}>{(reopen) => <strong>Reopen pull request {reopen().number}</strong>}</Show>
       <Show when={merge()}>
         {(merge) => (
           <>

@@ -14,6 +14,18 @@ export type AskApproval = { project?: string; submodule_path?: string; display_n
       head_sha: string;
     }
   | { action: "pr.push"; number: number; head: string; head_sha: string }
+  | { action: "pr.thread.reply"; number: number; thread_id: string; path: string; line: number | null; body: string }
+  | {
+      action: "pr.thread.resolve";
+      number: number;
+      thread_id: string;
+      path: string;
+      line: number | null;
+      resolved: boolean;
+    }
+  | { action: "pr.comment"; number: number; commit_id: string; comment: DraftComment }
+  | { action: "pr.update_branch"; number: number }
+  | { action: "pr.reopen"; number: number }
   | { action: "pr.merge"; number: number; method: MergeMethod; head_sha: string }
   | { action: "session.spawn"; agent: string; mode: string; folder: string }
   | { action: "pty.attach"; tab: string }

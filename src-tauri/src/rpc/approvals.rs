@@ -67,6 +67,51 @@ pub enum Draft {
         /// The head commit to land; the host refuses once the branch has moved on.
         head_sha: String,
     },
+    #[serde(rename = "pr.thread.reply")]
+    PrThreadReply {
+        /// The pull request's number.
+        number: u64,
+        /// The review thread's id, as pr.threads answers it.
+        thread_id: String,
+        /// The file the thread is on; the reply is refused when the thread is elsewhere.
+        path: String,
+        /// The line the thread is on, none once it went outdated.
+        line: Option<u32>,
+        /// The reply.
+        body: String,
+    },
+    #[serde(rename = "pr.thread.resolve")]
+    PrThreadResolve {
+        /// The pull request's number.
+        number: u64,
+        /// The review thread's id, as pr.threads answers it.
+        thread_id: String,
+        /// The file the thread is on; the call is refused when the thread is elsewhere.
+        path: String,
+        /// The line the thread is on, none once it went outdated.
+        line: Option<u32>,
+        /// Resolve it, or open it again.
+        resolved: bool,
+    },
+    #[serde(rename = "pr.comment")]
+    PrComment {
+        /// The pull request's number.
+        number: u64,
+        /// The commit the comment's line is read in; the host refuses once the pull request has moved on.
+        commit_id: String,
+        /// The line comment.
+        comment: DraftComment,
+    },
+    #[serde(rename = "pr.update_branch")]
+    PrUpdateBranch {
+        /// The pull request's number.
+        number: u64,
+    },
+    #[serde(rename = "pr.reopen")]
+    PrReopen {
+        /// The pull request's number.
+        number: u64,
+    },
     #[serde(rename = "session.spawn")]
     SessionSpawn {
         /// The agent the session runs.
@@ -127,6 +172,11 @@ impl Draft {
             Draft::ReviewSubmit { .. } => "review.submit",
             Draft::PrPush { .. } => "pr.push",
             Draft::PrMerge { .. } => "pr.merge",
+            Draft::PrThreadReply { .. } => "pr.thread.reply",
+            Draft::PrThreadResolve { .. } => "pr.thread.resolve",
+            Draft::PrComment { .. } => "pr.comment",
+            Draft::PrUpdateBranch { .. } => "pr.update_branch",
+            Draft::PrReopen { .. } => "pr.reopen",
             Draft::SessionSpawn { .. } => "session.spawn",
             Draft::PtyAttach { .. } => "pty.attach",
             Draft::WorktreeRemove { .. } => "worktree.remove",
@@ -188,6 +238,23 @@ impl Draft {
                 number, head, head_sha, ..
             } => format!("pushing {head_sha} to {head} for #{number}"),
             Draft::PrMerge { number, head_sha, .. } => format!("merging #{number} at {head_sha}"),
+            Draft::PrThreadReply { number, path, .. } => format!("replying to a thread on {path} in #{number}"),
+            Draft::PrThreadResolve {
+                number, path, resolved, ..
+            } => {
+                let verb = if *resolved { "resolving" } else { "reopening" };
+                format!("{verb} a thread on {path} in #{number}")
+            }
+            Draft::PrComment {
+                number,
+                commit_id,
+                comment,
+            } => format!(
+                "a comment on {}:{} in #{number} at {commit_id}",
+                comment.path, comment.line
+            ),
+            Draft::PrUpdateBranch { number } => format!("merging the base into #{number}'s head on the host"),
+            Draft::PrReopen { number } => format!("reopening #{number}"),
             Draft::SessionSpawn { agent, mode, folder } => format!("starting {agent} in {mode} in {folder}"),
             Draft::PtyAttach { tab } => format!("typing into terminal {tab}"),
             Draft::WorktreeRemove { folder } => format!("removing the worktree {folder}, keeping its branch"),

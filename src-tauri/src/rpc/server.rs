@@ -1147,6 +1147,120 @@ impl PrMergeParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct PrListParams {
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrThreadsParams {
+    /// The pull request's number.
+    pub number: u64,
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrThreadReplyParams {
+    /// The pull request's number.
+    pub number: u64,
+    /// The review thread's id, as pr.threads answers it.
+    pub thread_id: String,
+    /// The file the thread is on, as pr.threads answers it.
+    pub path: String,
+    /// The line the thread is on, as pr.threads answers it; left out for an outdated thread.
+    pub line: Option<u32>,
+    /// The reply.
+    pub body: String,
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+    /// The approval `ask.create` returned for exactly this call; a background session is refused without one.
+    pub approval_id: Option<String>,
+}
+
+impl PrThreadReplyParams {
+    pub fn draft(&self) -> Draft {
+        Draft::PrThreadReply {
+            number: self.number,
+            thread_id: self.thread_id.clone(),
+            path: self.path.clone(),
+            line: self.line,
+            body: self.body.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrThreadResolveParams {
+    /// The pull request's number.
+    pub number: u64,
+    /// The review thread's id, as pr.threads answers it.
+    pub thread_id: String,
+    /// The file the thread is on, as pr.threads answers it.
+    pub path: String,
+    /// The line the thread is on, as pr.threads answers it; left out for an outdated thread.
+    pub line: Option<u32>,
+    /// Resolve it, or false to open it again.
+    pub resolved: bool,
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+    /// The approval `ask.create` returned for exactly this call; a background session is refused without one.
+    pub approval_id: Option<String>,
+}
+
+impl PrThreadResolveParams {
+    pub fn draft(&self) -> Draft {
+        Draft::PrThreadResolve {
+            number: self.number,
+            thread_id: self.thread_id.clone(),
+            path: self.path.clone(),
+            line: self.line,
+            resolved: self.resolved,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrCommentParams {
+    /// The pull request's number.
+    pub number: u64,
+    /// The commit the comment's line is read in, the head pr.get answered.
+    pub commit_id: String,
+    /// The line comment.
+    pub comment: DraftComment,
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+    /// The approval `ask.create` returned for exactly this call; a background session is refused without one.
+    pub approval_id: Option<String>,
+}
+
+impl PrCommentParams {
+    pub fn draft(&self) -> Draft {
+        Draft::PrComment {
+            number: self.number,
+            commit_id: self.commit_id.clone(),
+            comment: self.comment.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrNumberParams {
+    /// The pull request's number.
+    pub number: u64,
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+    /// The approval `ask.create` returned for exactly this call; a background session is refused without one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PrPushParams {
     /// The pull request's number.
     pub number: u64,
@@ -1506,6 +1620,13 @@ pub trait Backend: Send + Sync {
     fn pr_create(&self, principal: &Principal, params: PrCreateParams) -> Result<Value, RpcError>;
     fn review_submit(&self, principal: &Principal, params: ReviewSubmitParams) -> Result<Value, RpcError>;
     fn pr_merge(&self, principal: &Principal, params: PrMergeParams) -> Result<Value, RpcError>;
+    fn pr_list(&self, principal: &Principal, params: PrListParams) -> Result<Value, RpcError>;
+    fn pr_threads(&self, principal: &Principal, params: PrThreadsParams) -> Result<Value, RpcError>;
+    fn pr_thread_reply(&self, principal: &Principal, params: PrThreadReplyParams) -> Result<Value, RpcError>;
+    fn pr_thread_resolve(&self, principal: &Principal, params: PrThreadResolveParams) -> Result<Value, RpcError>;
+    fn pr_comment(&self, principal: &Principal, params: PrCommentParams) -> Result<Value, RpcError>;
+    fn pr_update_branch(&self, principal: &Principal, params: PrNumberParams) -> Result<Value, RpcError>;
+    fn pr_reopen(&self, principal: &Principal, params: PrNumberParams) -> Result<Value, RpcError>;
     fn pr_push(&self, principal: &Principal, params: PrPushParams) -> Result<Value, RpcError>;
     fn pr_watch(&self, principal: &Principal, params: PrWatchParams) -> Result<Value, RpcError>;
     fn pr_unwatch(&self, principal: &Principal, params: PrWatchParams) -> Result<Value, RpcError>;
@@ -2255,6 +2376,27 @@ pub mod tests {
         fn pr_merge(&self, _: &Principal, p: PrMergeParams) -> Result<Value, RpcError> {
             Ok(json!({ "number": p.number }))
         }
+        fn pr_list(&self, _: &Principal, p: PrListParams) -> Result<Value, RpcError> {
+            Ok(json!({ "project": p.project }))
+        }
+        fn pr_threads(&self, _: &Principal, p: PrThreadsParams) -> Result<Value, RpcError> {
+            Ok(json!({ "number": p.number }))
+        }
+        fn pr_thread_reply(&self, _: &Principal, p: PrThreadReplyParams) -> Result<Value, RpcError> {
+            Ok(json!({ "number": p.number, "thread_id": p.thread_id }))
+        }
+        fn pr_thread_resolve(&self, _: &Principal, p: PrThreadResolveParams) -> Result<Value, RpcError> {
+            Ok(json!({ "number": p.number, "resolved": p.resolved }))
+        }
+        fn pr_comment(&self, _: &Principal, p: PrCommentParams) -> Result<Value, RpcError> {
+            Ok(json!({ "number": p.number }))
+        }
+        fn pr_update_branch(&self, _: &Principal, p: PrNumberParams) -> Result<Value, RpcError> {
+            Ok(json!({ "number": p.number }))
+        }
+        fn pr_reopen(&self, _: &Principal, p: PrNumberParams) -> Result<Value, RpcError> {
+            Ok(json!({ "number": p.number }))
+        }
         fn pr_push(&self, _: &Principal, p: PrPushParams) -> Result<Value, RpcError> {
             Ok(json!({ "number": p.number }))
         }
@@ -2636,20 +2778,28 @@ pub mod tests {
     // Params built from each row's own schema, so a row added later is covered.
     fn sample_params(method: &table::Method) -> serde_json::Map<String, Value> {
         let schema = (method.params)().to_value();
+        sample_of(&schema, &schema)
+    }
+
+    fn sample_of(root: &Value, object: &Value) -> serde_json::Map<String, Value> {
         let mut sample = serde_json::Map::new();
-        for field in schema["required"]
+        for field in object["required"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
         {
-            let property = &schema["properties"][field];
+            let property = &object["properties"][field];
             let referenced = property["$ref"]
                 .as_str()
                 .and_then(|r| r.strip_prefix("#/$defs/"))
-                .map(|name| &schema["$defs"][name]);
+                .map(|name| &root["$defs"][name]);
             if let Some(first) = referenced.and_then(|def| def["enum"].get(0)) {
                 sample.insert(field.to_string(), first.clone());
+                continue;
+            }
+            if let Some(def) = referenced.filter(|def| def["properties"].is_object()) {
+                sample.insert(field.to_string(), Value::Object(sample_of(root, def)));
                 continue;
             }
             let value = match property["type"].as_str() {
@@ -3072,6 +3222,8 @@ pub mod tests {
                 "artifact.list",
                 "artifact.rename",
                 "ask.answer",
+                "pr.list",
+                "pr.threads",
                 "projects.list",
                 "agents.list",
                 "accounts.list",
