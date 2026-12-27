@@ -355,6 +355,24 @@ fn screen(app: &AppHandle) -> window::Answers {
                     .map(|_| json!({}))
                     .map_err(|e| frame::RpcError::new(frame::INTERNAL_ERROR, e.to_string()))
             }
+            // Runs are this process's children, and the Run UI hears of them here.
+            "run.list" => Ok(json!(crate::run::live())),
+            "run.start" => {
+                let (project, worktree) = (params["project"].as_str(), params["worktree"].as_str());
+                let (Some(project), Some(worktree)) = (project, worktree) else {
+                    return Err(frame::RpcError::new(frame::INVALID_PARAMS, "project and worktree"));
+                };
+                crate::run::start(project, std::path::Path::new(worktree))
+                    .map(|report| json!(report))
+                    .map_err(|e| frame::RpcError::new(frame::REFUSED, e))
+            }
+            "run.stop" => {
+                let Some(worktree) = params["worktree"].as_str() else {
+                    return Err(frame::RpcError::new(frame::INVALID_PARAMS, "worktree"));
+                };
+                crate::run::stop(std::path::Path::new(worktree));
+                Ok(json!({ "stopped": worktree }))
+            }
             // Here, not in the daemon: the worktree's dev servers and editor
             // tabs belong to this process.
             "worktree.remove" => {
