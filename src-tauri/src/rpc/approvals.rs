@@ -108,6 +108,11 @@ pub enum Draft {
         /// The chat's folder, as passed to chat.delete.
         folder: String,
     },
+    #[serde(rename = "artifact.delete")]
+    ArtifactDelete {
+        /// The artifact's id, as passed to artifact.delete.
+        id: String,
+    },
     #[serde(rename = "session.close")]
     SessionClose {
         /// The live chat session's id, as passed to session.close.
@@ -129,6 +134,7 @@ impl Draft {
             Draft::TopicDemote { .. } => "topic.member.demote",
             Draft::ProjectRemove { .. } => "project.remove",
             Draft::ChatDelete { .. } => "chat.delete",
+            Draft::ArtifactDelete { .. } => "artifact.delete",
             Draft::SessionClose { .. } => "session.close",
         }
     }
@@ -141,6 +147,7 @@ impl Draft {
                 | Draft::TopicDemote { .. }
                 | Draft::ProjectRemove { .. }
                 | Draft::ChatDelete { .. }
+                | Draft::ArtifactDelete { .. }
                 | Draft::SessionClose { .. }
         )
     }
@@ -190,6 +197,7 @@ impl Draft {
             }
             Draft::ProjectRemove { path } => format!("deleting the project folder {path} from disk"),
             Draft::ChatDelete { folder } => format!("deleting the chat at {folder} and the files it made"),
+            Draft::ArtifactDelete { id } => format!("deleting the artifact {id} and every version of it"),
             Draft::SessionClose { id } => format!("closing the chat {id}"),
         }
     }

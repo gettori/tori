@@ -29,14 +29,15 @@ use super::server::{
     WorktreeRemoveParams, DEFAULT_LOG_LIMIT,
 };
 use super::server::{
+    ArtifactDeleteParams, ArtifactRenameParams, ChatDeleteParams, ChatNewParams, FolderAttachParams,
+    FolderDetachParams, FolderNewParams, IssueForgetParams, IssueRecordParams, IssueReposParams, IssueReposSetParams,
+    ProjectIconSetParams, ProjectMoveParams, ProjectRemoveParams, RunStartParams, RunStopParams,
+    SecondOpinionListParams, SecondOpinionRunParams,
+};
+use super::server::{
     AttemptNewParams, ChatCallParams, ChatOp, SpaceOrderParams, SpaceParams, TopicIdParams, TopicIssueParams,
     TopicMemberAddParams, TopicMemberDemoteParams, TopicMemberMoveParams, TopicMemberOrderParams, TopicMemberParams,
     TopicMemberRelocateParams, TopicMemberRenameParams, TopicNewParams, TopicRenameParams, TopicSpaceParams,
-};
-use super::server::{
-    ChatDeleteParams, ChatNewParams, FolderAttachParams, FolderDetachParams, FolderNewParams, ProjectIconSetParams,
-    ProjectMoveParams, ProjectRemoveParams, RunStartParams, RunStopParams, SecondOpinionListParams,
-    SecondOpinionRunParams,
 };
 use super::states::{SessionState, SessionStates};
 use super::table::CallerKind;
@@ -1877,6 +1878,13 @@ impl DaemonBackend {
         or_callers(given, callers, "project")
     }
 
+    // A branch's issue is kept under its project's root, where the sidebar row
+    // looks for it, so a worktree path given here is taken to that root.
+    fn branch_project(&self, principal: &Principal, given: Option<String>) -> Result<String, RpcError> {
+        let project = self.project(principal, given)?;
+        Ok(project_of(&project, &crate::config::project_dirs()).unwrap_or(project))
+    }
+
     fn create_worktree(
         &self,
         principal: &Principal,
@@ -2198,6 +2206,10 @@ impl DaemonBackend {
                 .into_iter()
                 .find(|m| &m.id == id)
                 .map(|m| m.name.filter(|n| !n.is_empty()).unwrap_or(m.title)),
+            Draft::ArtifactDelete { id } => crate::artifacts::Store::shared()
+                .read(id, None)
+                .ok()
+                .map(|(meta, _)| meta.title),
             Draft::ChatDelete { folder } => listed_sessions(&self.composer.index, None)
                 .into_iter()
                 .filter(|m| same_folder(&m.cwd, folder))
@@ -3562,6 +3574,31 @@ impl Backend for DaemonBackend {
         Ok(reply)
     }
 
+    fn artifact_list(&self) -> Result<Value, RpcError> {
+        to_json(crate::artifacts::listed(
+            crate::artifacts::Store::shared(),
+            &crate::chats::root(),
+        ))
+    }
+
+    fn artifact_rename(&self, params: ArtifactRenameParams) -> Result<Value, RpcError> {
+        let meta = crate::artifacts::Store::shared()
+            .rename(&params.id, &params.title)
+            .map_err(refused)?;
+        let mut renamed = crate::artifacts::written(&meta);
+        renamed["created"] = json!(false);
+        renamed["cwd"] = Value::Null;
+        self.desk.ui.emit("artifact://written", &renamed);
+        Ok(json!({ "id": meta.id, "title": meta.title }))
+    }
+
+    fn artifact_delete(&self, params: ArtifactDeleteParams) -> Result<Value, RpcError> {
+        let store = crate::artifacts::Store::shared();
+        let (meta, _) = store.read(&params.id, None).map_err(refused)?;
+        store.delete(&params.id).map_err(refused)?;
+        Ok(json!({ "deleted": meta.id, "title": meta.title }))
+    }
+
     fn ask_wait(&self, params: AskWaitParams) -> Result<Value, RpcError> {
         self.wait_for_answer(&params.id, params.timeout)
     }
@@ -3675,6 +3712,36 @@ impl Backend for DaemonBackend {
         let outcome = crate::issues::commands::link(&project, &params.key, branch, params.base.as_deref())
             .map_err(forge_refused)?;
         Ok(json!({ "branch": branch, "outcome": outcome }))
+    }
+
+    fn issue_record(&self, principal: &Principal, params: IssueRecordParams) -> Result<Value, RpcError> {
+        let project = self.branch_project(principal, params.project)?;
+        let branch = params.branch.trim();
+        let got = crate::issues::commands::get(&project, &params.key).map_err(forge_refused)?;
+        let issue = crate::issues::store::UnitIssue::from(&got);
+        crate::issues::store::record(&project, branch, issue.clone()).map_err(refused)?;
+        self.desk.ui.emit("config://changed", Value::Null);
+        Ok(json!({ "project": project, "branch": branch, "issue": issue }))
+    }
+
+    fn issue_forget(&self, principal: &Principal, params: IssueForgetParams) -> Result<Value, RpcError> {
+        let project = self.branch_project(principal, params.project)?;
+        let branch = params.branch.trim();
+        crate::issues::store::forget(&project, branch).map_err(refused)?;
+        self.desk.ui.emit("config://changed", Value::Null);
+        Ok(json!({ "project": project, "branch": branch }))
+    }
+
+    fn issue_repos(&self, principal: &Principal, params: IssueReposParams) -> Result<Value, RpcError> {
+        let project = self.project(principal, params.project)?;
+        let sources = self.autopilot.contract(&project).unwrap_or_default().issues;
+        to_json(crate::issues::commands::issue_repos_of(&project, &sources))
+    }
+
+    fn issue_repos_set(&self, principal: &Principal, params: IssueReposSetParams) -> Result<Value, RpcError> {
+        let project = self.project(principal, params.project)?;
+        let sources = self.autopilot.contract(&project).unwrap_or_default().issues;
+        to_json(crate::issues::commands::set_repos(&project, &params.repos, &sources).map_err(refused)?)
     }
 
     fn pr_watch(&self, principal: &Principal, params: PrWatchParams) -> Result<Value, RpcError> {
