@@ -23,6 +23,13 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
   const removeProject = () => (props.approval.action === "project.remove" ? props.approval : undefined);
   const deleteChat = () => (props.approval.action === "chat.delete" ? props.approval : undefined);
   const deleteArtifact = () => (props.approval.action === "artifact.delete" ? props.approval : undefined);
+  const historyRestore = () => (props.approval.action === "history.restore" ? props.approval : undefined);
+  const backstopRestore = () => (props.approval.action === "backstop.restore" ? props.approval : undefined);
+  const rescueRestore = () => (props.approval.action === "rescue.restore" ? props.approval : undefined);
+  const accept = () => (props.approval.action === "chat.request.accept" ? props.approval : undefined);
+  const discard = () => (props.approval.action === "chat.request.discard" ? props.approval : undefined);
+  const unlink = () => (props.approval.action === "session.unlink" ? props.approval : undefined);
+  const savedAt = (ts: number) => new Date(ts).toLocaleString();
   const close = () => (props.approval.action === "session.close" ? props.approval : undefined);
   return (
     <div class={styles.askDraft}>
@@ -198,6 +205,61 @@ export default function ApprovalDraft(props: { approval: AskApproval }) {
           <>
             <strong>Delete the artifact {artifact().display_name ?? artifact().id}</strong>
             <span class={styles.askDraftMeta}>Every version of it goes. This cannot be undone</span>
+          </>
+        )}
+      </Show>
+      <Show when={historyRestore()}>
+        {(h) => (
+          <>
+            <strong>
+              Put back {h().path} as saved {savedAt(h().ts)}
+            </strong>
+            <span class={styles.askDraftMeta}>The file as it is now is written over. Nothing is staged</span>
+          </>
+        )}
+      </Show>
+      <Show when={backstopRestore()}>
+        {(b) => (
+          <>
+            <strong>
+              Put {b().worktree} back to its backup from {savedAt(b().ts * 1000)}
+            </strong>
+            <span class={styles.askDraftMeta}>Every file changed since then goes back</span>
+          </>
+        )}
+      </Show>
+      <Show when={rescueRestore()}>
+        {(r) => (
+          <>
+            <strong>Restore the rescue copy {r().id}</strong>
+            <span class={styles.askDraftMeta}>It comes back as a new worktree of {r().repo}</span>
+          </>
+        )}
+      </Show>
+      <Show when={accept()}>
+        {(a) => (
+          <>
+            <strong>
+              Deliver a waiting message to {a().session}
+              {a().link ? " and link the two chats" : ""}
+            </strong>
+            <Show when={a().display_name}>{(m) => <pre class={styles.askDraftBody}>{m()}</pre>}</Show>
+          </>
+        )}
+      </Show>
+      <Show when={discard()}>
+        {(d) => (
+          <>
+            <strong>Discard a waiting message to {d().session}</strong>
+            <Show when={d().display_name}>{(m) => <pre class={styles.askDraftBody}>{m()}</pre>}</Show>
+          </>
+        )}
+      </Show>
+      <Show when={unlink()}>
+        {(u) => (
+          <>
+            <strong>Unlink {u().display_name ?? `${u().a} and ${u().b}`}</strong>
+            <span class={styles.askDraftMeta}>Their agents need you again to reach each other</span>
           </>
         )}
       </Show>

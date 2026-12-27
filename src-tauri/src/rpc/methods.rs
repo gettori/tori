@@ -29,11 +29,13 @@ use super::server::{
     WorktreeRemoveParams, DEFAULT_LOG_LIMIT,
 };
 use super::server::{
-    ArtifactDeleteParams, ArtifactRenameParams, ChatDeleteParams, ChatNewParams, FolderAttachParams,
-    FolderDetachParams, FolderNewParams, IssueForgetParams, IssueRecordParams, IssueReposParams, IssueReposSetParams,
-    PrCommentParams, PrListParams, PrNumberParams, PrThreadReplyParams, PrThreadResolveParams, PrThreadsParams,
-    ProjectIconSetParams, ProjectMoveParams, ProjectRemoveParams, RunStartParams, RunStopParams,
-    SecondOpinionListParams, SecondOpinionRunParams,
+    ArtifactDeleteParams, ArtifactRenameParams, BackstopListParams, BackstopRestoreParams, ChatDeleteParams,
+    ChatNewParams, ChatRequestAcceptParams, ChatRequestDiscardParams, ChatRequestsParams, FolderAttachParams,
+    FolderDetachParams, FolderNewParams, HistoryListParams, HistoryRestoreParams, IssueForgetParams, IssueRecordParams,
+    IssueReposParams, IssueReposSetParams, PrCommentParams, PrListParams, PrNumberParams, PrThreadReplyParams,
+    PrThreadResolveParams, PrThreadsParams, ProjectIconSetParams, ProjectMoveParams, ProjectRemoveParams,
+    RelationsParams, RescueListParams, RescueRestoreParams, RunStartParams, RunStopParams, SecondOpinionListParams,
+    SecondOpinionRunParams, SessionUnlinkParams, SharedFileParams, SharedListParams,
 };
 use super::server::{
     AttemptNewParams, ChatCallParams, ChatOp, SpaceOrderParams, SpaceParams, TopicIdParams, TopicIssueParams,
@@ -1141,6 +1143,18 @@ fn forge_refused(e: crate::forge::ForgeError) -> RpcError {
     refused(e.to_string())
 }
 
+fn shared_project(worktree: &str) -> Result<String, RpcError> {
+    project_of(worktree, &crate::config::project_dirs())
+        .ok_or_else(|| refused(format!("{worktree} is not a worktree of a project in the sidebar")))
+}
+
+fn worktree_of_file(path: &str) -> Result<String, RpcError> {
+    let dir = Path::new(path).parent().unwrap_or(Path::new(path));
+    crate::git::worktree_roots(&dir.to_string_lossy())
+        .map(|(top, _)| top)
+        .ok_or_else(|| refused(format!("{path} is not in a git worktree, so it has no local history")))
+}
+
 fn thread_where_drafted(
     project: &str,
     number: u64,
@@ -2233,6 +2247,14 @@ impl DaemonBackend {
                 .into_iter()
                 .find(|m| &m.id == id)
                 .map(|m| m.name.filter(|n| !n.is_empty()).unwrap_or(m.title)),
+            Draft::ChatRequestAccept { session, id, .. } | Draft::ChatRequestDiscard { session, id } => {
+                let request = crate::chat_requests::list(session)
+                    .ok()?
+                    .into_iter()
+                    .find(|r| &r.id == id)?;
+                Some(format!("{}: {}", self.session_name(&request.from), request.text))
+            }
+            Draft::SessionUnlink { a, b } => Some(format!("{} and {}", self.session_name(a), self.session_name(b))),
             Draft::ArtifactDelete { id } => crate::artifacts::Store::shared()
                 .read(id, None)
                 .ok()
@@ -2244,6 +2266,16 @@ impl DaemonBackend {
                 .map(|m| m.name.filter(|n| !n.is_empty()).unwrap_or(m.title)),
             _ => None,
         }
+    }
+
+    fn session_name(&self, id: &str) -> String {
+        listed_sessions(&self.composer.index, None)
+            .into_iter()
+            .find(|m| m.id == id)
+            .map_or_else(
+                || id.to_string(),
+                |m| m.name.filter(|n| !n.is_empty()).unwrap_or(m.title),
+            )
     }
 
     fn agent_of(&self, id: &str) -> Option<String> {
@@ -3599,6 +3631,107 @@ impl Backend for DaemonBackend {
             }
         }
         Ok(reply)
+    }
+
+    fn history_list(&self, _: &Principal, params: HistoryListParams) -> Result<Value, RpcError> {
+        let repo = worktree_of_file(&params.path)?;
+        to_json(crate::local_history::local_history_list(repo, params.path).map_err(refused)?)
+    }
+
+    fn history_restore(&self, _: &Principal, params: HistoryRestoreParams) -> Result<Value, RpcError> {
+        let repo = worktree_of_file(&params.path)?;
+        let (path, ts) = (params.path.clone(), params.ts);
+        let restore = crate::exec::git_write("local_history_restore", repo.clone(), move || {
+            crate::local_history::local_history_restore_body(repo, path, ts)
+        });
+        tauri::async_runtime::block_on(restore).map_err(refused)?;
+        Ok(json!({ "restored": params.path, "ts": params.ts }))
+    }
+
+    fn backstop_list(&self, _: &Principal, params: BackstopListParams) -> Result<Value, RpcError> {
+        to_json(crate::backstop::backstop_list(params.worktree).map_err(refused)?)
+    }
+
+    fn backstop_restore(&self, _: &Principal, params: BackstopRestoreParams) -> Result<Value, RpcError> {
+        let (worktree, ts) = (params.worktree, params.ts);
+        let restore = crate::exec::git_write("backstop_restore_tree", worktree.clone(), move || {
+            crate::backstop::backstop_restore_tree_body(worktree, ts)
+        });
+        to_json(tauri::async_runtime::block_on(restore).map_err(refused)?)
+    }
+
+    fn rescue_list(&self, principal: &Principal, params: RescueListParams) -> Result<Value, RpcError> {
+        let project = self.project(principal, params.project)?;
+        to_json(crate::rescue::rescue_list(project))
+    }
+
+    fn rescue_restore(&self, _: &Principal, params: RescueRestoreParams) -> Result<Value, RpcError> {
+        let (repo, id) = (params.repo.clone(), params.id);
+        let restore = crate::exec::git_write("rescue_restore", repo.clone(), move || {
+            crate::rescue::restore(&repo, &id)
+        });
+        let target = tauri::async_runtime::block_on(restore).map_err(refused)?;
+        let path = target.to_string_lossy().into_owned();
+        let _ = crate::sessions::adopt(&path);
+        self.desk.ui.emit("config://changed", Value::Null);
+        if self.screen.attached() {
+            let after = json!({ "project": params.repo, "worktree": path });
+            if let Err(e) = self.screen.request("run.after_setup", after) {
+                eprintln!("tori daemon: could not start the run command in {path}: {}", e.message);
+            }
+        }
+        Ok(json!({ "path": path }))
+    }
+
+    fn session_relations(&self, principal: &Principal, params: RelationsParams) -> Result<Value, RpcError> {
+        let session = match (params.session, principal) {
+            (Some(session), _) => session,
+            (None, Principal::Session(Caller::Chat(me))) => me.clone(),
+            (None, _) => {
+                return Err(RpcError::new(
+                    INVALID_PARAMS,
+                    "name the session: only a chat has one of its own",
+                ))
+            }
+        };
+        reach::may_read(&live_facts(self), principal, &session).map_err(refused)?;
+        Ok(self.relations(&session))
+    }
+
+    fn chat_requests(&self, principal: &Principal, params: ChatRequestsParams) -> Result<Value, RpcError> {
+        reach::may_read(&live_facts(self), principal, &params.session).map_err(refused)?;
+        to_json(crate::chat_requests::list(&params.session).map_err(refused)?)
+    }
+
+    fn chat_request_accept(&self, _: &Principal, params: ChatRequestAcceptParams) -> Result<Value, RpcError> {
+        let delivered = self.accept_request(&params.session, &params.id, params.link)?;
+        Ok(json!({ "delivered": delivered, "linked": delivered && params.link }))
+    }
+
+    fn chat_request_discard(&self, _: &Principal, params: ChatRequestDiscardParams) -> Result<Value, RpcError> {
+        Ok(json!({ "discarded": self.discard_request(&params.session, &params.id)? }))
+    }
+
+    fn session_unlink(&self, _: &Principal, params: SessionUnlinkParams) -> Result<Value, RpcError> {
+        self.unlink_sessions(&params.a, &params.b)?;
+        Ok(json!({ "unlinked": [params.a, params.b] }))
+    }
+
+    fn shared_list(&self, principal: &Principal, params: SharedListParams) -> Result<Value, RpcError> {
+        let project = self.project(principal, params.project)?;
+        to_json(crate::shared::shared_overview(project).map_err(refused)?)
+    }
+
+    fn shared_add(&self, _: &Principal, params: SharedFileParams) -> Result<Value, RpcError> {
+        let project = shared_project(&params.worktree)?;
+        let reached = crate::shared::shared_add(project, params.worktree, params.name).map_err(refused)?;
+        Ok(json!({ "reached": reached }))
+    }
+
+    fn shared_keep(&self, _: &Principal, params: SharedFileParams) -> Result<Value, RpcError> {
+        let project = shared_project(&params.worktree)?;
+        let dropped = crate::shared::shared_keep_in(project, params.worktree, params.name).map_err(refused)?;
+        Ok(json!({ "dropped": dropped }))
     }
 
     fn artifact_list(&self) -> Result<Value, RpcError> {
