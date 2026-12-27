@@ -129,6 +129,74 @@ describe("an approval card", () => {
     expect(screen.getByText("def456 onto 42-fix")).toBeTruthy();
   });
 
+  it("shows the thread a reply goes on and the reply", () => {
+    render(() => (
+      <AskCard
+        here="worker"
+        ask={approvalAsk({
+          project: "/work/repo",
+          action: "pr.thread.reply",
+          number: 42,
+          thread_id: "PRRT_1",
+          path: "src/a.ts",
+          line: 12,
+          body: "Fixed in the next push",
+        })}
+      />
+    ));
+    expect(screen.getByText("Reply on pull request 42")).toBeTruthy();
+    expect(screen.getByText("src/a.ts:12")).toBeTruthy();
+    expect(screen.getByText("Fixed in the next push")).toBeTruthy();
+  });
+
+  it("shows the thread a resolve closes, outdated when it has no line", () => {
+    render(() => (
+      <AskCard
+        here="worker"
+        ask={approvalAsk({
+          project: "/work/repo",
+          action: "pr.thread.resolve",
+          number: 42,
+          thread_id: "PRRT_2",
+          path: "src/b.ts",
+          line: null,
+          resolved: true,
+        })}
+      />
+    ));
+    expect(screen.getByText("Resolve a thread on pull request 42")).toBeTruthy();
+    expect(screen.getByText("src/b.ts (outdated)")).toBeTruthy();
+  });
+
+  it("shows a line comment's place, commit and body", () => {
+    render(() => (
+      <AskCard
+        here="worker"
+        ask={approvalAsk({
+          project: "/work/repo",
+          action: "pr.comment",
+          number: 42,
+          commit_id: "abc123",
+          comment: { path: "src/c.ts", line: 8, side: "RIGHT", startLine: null, startSide: null, body: "Why here?" },
+        })}
+      />
+    ));
+    expect(screen.getByText("Comment on pull request 42")).toBeTruthy();
+    expect(screen.getByText("src/c.ts:8 at abc123")).toBeTruthy();
+    expect(screen.getByText("Why here?")).toBeTruthy();
+  });
+
+  it("names the pull request a branch update or a reopen acts on", () => {
+    render(() => (
+      <>
+        <AskCard here="worker" ask={approvalAsk({ project: "/work/repo", action: "pr.update_branch", number: 42 })} />
+        <AskCard here="worker" ask={approvalAsk({ project: "/work/repo", action: "pr.reopen", number: 7 })} />
+      </>
+    ));
+    expect(screen.getByText("Update the branch of pull request 42")).toBeTruthy();
+    expect(screen.getByText("Reopen pull request 7")).toBeTruthy();
+  });
+
   it("shows the worktree a removal would take, with no project line", () => {
     const { container } = render(() => (
       <AskCard here="worker" ask={approvalAsk({ action: "worktree.remove", folder: "/work/repo-wt" })} />

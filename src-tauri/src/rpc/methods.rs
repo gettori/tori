@@ -31,6 +31,7 @@ use super::server::{
 use super::server::{
     ArtifactDeleteParams, ArtifactRenameParams, ChatDeleteParams, ChatNewParams, FolderAttachParams,
     FolderDetachParams, FolderNewParams, IssueForgetParams, IssueRecordParams, IssueReposParams, IssueReposSetParams,
+    PrCommentParams, PrListParams, PrNumberParams, PrThreadReplyParams, PrThreadResolveParams, PrThreadsParams,
     ProjectIconSetParams, ProjectMoveParams, ProjectRemoveParams, RunStartParams, RunStopParams,
     SecondOpinionListParams, SecondOpinionRunParams,
 };
@@ -1138,6 +1139,32 @@ fn refused(message: String) -> RpcError {
 
 fn forge_refused(e: crate::forge::ForgeError) -> RpcError {
     refused(e.to_string())
+}
+
+fn thread_where_drafted(
+    project: &str,
+    number: u64,
+    thread_id: &str,
+    path: &str,
+    line: Option<u32>,
+) -> Result<(), RpcError> {
+    let threads = crate::forge::commands::review_threads(project, number).map_err(forge_refused)?;
+    let Some(thread) = threads.items.iter().find(|t| t.id == thread_id) else {
+        let why = if threads.truncated {
+            format!("thread {thread_id} is not in the part of #{number}'s threads the host returned")
+        } else {
+            format!("pull request #{number} has no review thread {thread_id}")
+        };
+        return Err(refused(why));
+    };
+    if thread.path != path || thread.line != line {
+        let at = thread.line.map_or(String::new(), |l| format!(":{l}"));
+        return Err(refused(format!(
+            "thread {thread_id} is on {}{at}, not where the draft names",
+            thread.path
+        )));
+    }
+    Ok(())
 }
 
 #[derive(Debug, PartialEq)]
@@ -3841,6 +3868,94 @@ impl Backend for DaemonBackend {
             |project| {
                 crate::forge::commands::merge(project, params.number, params.method, Some(&params.head_sha))
                     .map_err(forge_refused)?;
+                Ok(json!({}))
+            },
+        )
+    }
+
+    fn pr_list(&self, principal: &Principal, params: PrListParams) -> Result<Value, RpcError> {
+        let project = self.project(principal, params.project)?;
+        to_json(crate::forge::commands::list_prs(&project).map_err(forge_refused)?)
+    }
+
+    fn pr_threads(&self, principal: &Principal, params: PrThreadsParams) -> Result<Value, RpcError> {
+        let project = self.project(principal, params.project)?;
+        to_json(crate::forge::commands::review_threads(&project, params.number).map_err(forge_refused)?)
+    }
+
+    fn pr_thread_reply(&self, principal: &Principal, params: PrThreadReplyParams) -> Result<Value, RpcError> {
+        let draft = params.draft();
+        let project = self.project(principal, params.project.clone())?;
+        thread_where_drafted(&project, params.number, &params.thread_id, &params.path, params.line)?;
+        self.gated_outward(
+            principal,
+            Some(project),
+            draft,
+            params.approval_id.as_deref(),
+            |project| {
+                to_json(
+                    crate::forge::commands::reply_to_thread(project, &params.thread_id, &params.body)
+                        .map_err(forge_refused)?,
+                )
+            },
+        )
+    }
+
+    fn pr_thread_resolve(&self, principal: &Principal, params: PrThreadResolveParams) -> Result<Value, RpcError> {
+        let draft = params.draft();
+        let project = self.project(principal, params.project.clone())?;
+        thread_where_drafted(&project, params.number, &params.thread_id, &params.path, params.line)?;
+        self.gated_outward(
+            principal,
+            Some(project),
+            draft,
+            params.approval_id.as_deref(),
+            |project| {
+                crate::forge::commands::set_thread_resolved(project, &params.thread_id, params.resolved)
+                    .map_err(forge_refused)?;
+                Ok(json!({ "thread_id": params.thread_id, "resolved": params.resolved }))
+            },
+        )
+    }
+
+    fn pr_comment(&self, principal: &Principal, params: PrCommentParams) -> Result<Value, RpcError> {
+        let draft = params.draft();
+        self.gated_outward(
+            principal,
+            params.project,
+            draft,
+            params.approval_id.as_deref(),
+            |project| {
+                crate::forge::commands::add_review_comment(project, params.number, &params.commit_id, &params.comment)
+                    .map_err(forge_refused)?;
+                Ok(json!({}))
+            },
+        )
+    }
+
+    fn pr_update_branch(&self, principal: &Principal, params: PrNumberParams) -> Result<Value, RpcError> {
+        let draft = Draft::PrUpdateBranch { number: params.number };
+        self.gated_outward(
+            principal,
+            params.project,
+            draft,
+            params.approval_id.as_deref(),
+            |project| {
+                crate::forge::commands::update_branch(project, params.number).map_err(forge_refused)?;
+                Ok(json!({}))
+            },
+        )
+    }
+
+    fn pr_reopen(&self, principal: &Principal, params: PrNumberParams) -> Result<Value, RpcError> {
+        let draft = Draft::PrReopen { number: params.number };
+        self.gated_outward(
+            principal,
+            params.project,
+            draft,
+            params.approval_id.as_deref(),
+            |project| {
+                crate::forge::commands::reopen(project, params.number).map_err(forge_refused)?;
                 Ok(json!({}))
             },
         )

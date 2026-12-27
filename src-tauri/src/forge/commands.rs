@@ -1719,8 +1719,12 @@ fn publish_moved(project_path: &str, statuses: &[UnitStatus]) {
 /// row and its chip from being two answers to one question.
 #[tauri::command(async)]
 pub fn forge_list_prs(project_path: String) -> Result<Paged<PullRequest>, ForgeErrorDto> {
-    let c = gated_client(&project_path)?;
-    Ok(attempt(&c, |f| f.list_pull_requests(&c.repo))?)
+    Ok(list_prs(&project_path)?)
+}
+
+pub fn list_prs(project_path: &str) -> Result<Paged<PullRequest>, ForgeError> {
+    let c = gated_client(project_path)?;
+    attempt(&c, |f| f.list_pull_requests(&c.repo))
 }
 
 /// Every file one pull request touches, with GitHub's own patch for each.
@@ -1746,8 +1750,12 @@ pub fn forge_pr_files(project_path: String, number: u64) -> Result<Paged<PrFile>
 /// produces. A thread read the REST way could be displayed and never resolved.
 #[tauri::command(async)]
 pub fn forge_review_threads(project_path: String, number: u64) -> Result<Paged<ReviewThread>, ForgeErrorDto> {
-    let c = gated_client(&project_path)?;
-    Ok(attempt(&c, |f| f.review_threads(&c.repo, number))?)
+    Ok(review_threads(&project_path, number)?)
+}
+
+pub fn review_threads(project_path: &str, number: u64) -> Result<Paged<ReviewThread>, ForgeError> {
+    let c = gated_client(project_path)?;
+    attempt(&c, |f| f.review_threads(&c.repo, number))
 }
 
 /// Reply to a thread, returning the comment the server stored.
@@ -1761,8 +1769,12 @@ pub fn forge_reply_to_thread(
     thread_id: String,
     body: String,
 ) -> Result<ReviewComment, ForgeErrorDto> {
-    let c = gated_client(&project_path)?;
-    Ok(attempt(&c, |f| f.reply_to_thread(&c.repo, &thread_id, &body))?)
+    Ok(reply_to_thread(&project_path, &thread_id, &body)?)
+}
+
+pub fn reply_to_thread(project_path: &str, thread_id: &str, body: &str) -> Result<ReviewComment, ForgeError> {
+    let c = gated_client(project_path)?;
+    attempt(&c, |f| f.reply_to_thread(&c.repo, thread_id, body))
 }
 
 /// Resolve or unresolve a thread.
@@ -1775,8 +1787,12 @@ pub fn forge_reply_to_thread(
 /// same reason every other one does, and acts as that repo's account.
 #[tauri::command(async)]
 pub fn forge_set_thread_resolved(project_path: String, thread_id: String, resolved: bool) -> Result<(), ForgeErrorDto> {
-    let c = gated_client(&project_path)?;
-    Ok(attempt(&c, |f| f.set_thread_resolved(&thread_id, resolved))?)
+    Ok(set_thread_resolved(&project_path, &thread_id, resolved)?)
+}
+
+pub fn set_thread_resolved(project_path: &str, thread_id: &str, resolved: bool) -> Result<(), ForgeError> {
+    let c = gated_client(project_path)?;
+    attempt(&c, |f| f.set_thread_resolved(thread_id, resolved))
 }
 
 /// Who an account's token belongs to.
@@ -1892,10 +1908,17 @@ pub fn forge_add_review_comment(
     commit_id: String,
     comment: DraftComment,
 ) -> Result<(), ForgeErrorDto> {
-    let c = gated_client(&project_path)?;
-    Ok(attempt(&c, |f| {
-        f.add_review_comment(&c.repo, number, &commit_id, &comment)
-    })?)
+    Ok(add_review_comment(&project_path, number, &commit_id, &comment)?)
+}
+
+pub fn add_review_comment(
+    project_path: &str,
+    number: u64,
+    commit_id: &str,
+    comment: &DraftComment,
+) -> Result<(), ForgeError> {
+    let c = gated_client(project_path)?;
+    attempt(&c, |f| f.add_review_comment(&c.repo, number, commit_id, comment))
 }
 
 /// Run a mutation that moves a branch, and drop the caches only if it worked.
@@ -1975,16 +1998,24 @@ pub fn merge(
 /// no longer the tip.
 #[tauri::command(async)]
 pub fn forge_update_branch(project_path: String, number: u64) -> Result<(), ForgeErrorDto> {
-    let c = gated_client(&project_path)?;
-    Ok(landing(&c.repo, || attempt(&c, |f| f.update_branch(&c.repo, number)))?)
+    Ok(update_branch(&project_path, number)?)
+}
+
+pub fn update_branch(project_path: &str, number: u64) -> Result<(), ForgeError> {
+    let c = gated_client(project_path)?;
+    landing(&c.repo, || attempt(&c, |f| f.update_branch(&c.repo, number)))
 }
 
 /// Reopen a pull request closed without merging. Through `landing` so the next
 /// poll reads it as open rather than serving the cached closed answer.
 #[tauri::command(async)]
 pub fn forge_reopen(project_path: String, number: u64) -> Result<(), ForgeErrorDto> {
-    let c = gated_client(&project_path)?;
-    Ok(landing(&c.repo, || attempt(&c, |f| f.reopen(&c.repo, number)))?)
+    Ok(reopen(&project_path, number)?)
+}
+
+pub fn reopen(project_path: &str, number: u64) -> Result<(), ForgeError> {
+    let c = gated_client(project_path)?;
+    landing(&c.repo, || attempt(&c, |f| f.reopen(&c.repo, number)))
 }
 
 /// Installs the keychain store and restores every account's credential.
