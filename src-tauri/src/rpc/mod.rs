@@ -366,6 +366,14 @@ fn screen(app: &AppHandle) -> window::Answers {
                     .map(|report| json!(report))
                     .map_err(|e| frame::RpcError::new(frame::REFUSED, e))
             }
+            "run.after_setup" => {
+                let (project, worktree) = (params["project"].as_str(), params["worktree"].as_str());
+                let (Some(project), Some(worktree)) = (project, worktree) else {
+                    return Err(frame::RpcError::new(frame::INVALID_PARAMS, "project and worktree"));
+                };
+                crate::run::start_after_setup(project.to_string(), std::path::PathBuf::from(worktree));
+                Ok(json!({}))
+            }
             "run.stop" => {
                 let Some(worktree) = params["worktree"].as_str() else {
                     return Err(frame::RpcError::new(frame::INVALID_PARAMS, "worktree"));

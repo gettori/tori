@@ -1012,6 +1012,125 @@ pub struct ArtifactReadParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct HistoryListParams {
+    /// The file, by its absolute path in a worktree.
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HistoryRestoreParams {
+    /// The file, by its absolute path in a worktree.
+    pub path: String,
+    /// The saved version, by the ts history.list answered.
+    pub ts: u64,
+    /// From an Approve on an approval ask for this call; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BackstopListParams {
+    /// The worktree folder.
+    pub worktree: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BackstopRestoreParams {
+    /// The worktree folder.
+    pub worktree: String,
+    /// The backstop, by the ts backstop.list answered.
+    pub ts: u64,
+    /// From an Approve on an approval ask for this call; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RescueListParams {
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RescueRestoreParams {
+    /// The kept copy, by the id rescue.list answered.
+    pub id: String,
+    /// The project folder rescue.list was read in.
+    pub repo: String,
+    /// From an Approve on an approval ask for this call; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RelationsParams {
+    /// The chat session, the calling chat when left out.
+    pub session: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChatRequestsParams {
+    /// The chat session the messages wait for.
+    pub session: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChatRequestAcceptParams {
+    /// The chat session the message waits for.
+    pub session: String,
+    /// The waiting message, by the id chat.requests answered.
+    pub id: String,
+    /// Also link the two chats, so their agents may message and read each other from then on.
+    pub link: bool,
+    /// From an Approve on an approval ask for this call; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChatRequestDiscardParams {
+    /// The chat session the message waits for.
+    pub session: String,
+    /// The waiting message, by the id chat.requests answered.
+    pub id: String,
+    /// From an Approve on an approval ask for this call; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionUnlinkParams {
+    /// One linked chat session.
+    pub a: String,
+    /// The other.
+    pub b: String,
+    /// From an Approve on an approval ask for this call; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SharedListParams {
+    /// The project folder, the caller's own project when left out.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SharedFileParams {
+    /// The worktree folder.
+    pub worktree: String,
+    /// A file or folder at the top of the worktree.
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ArtifactRenameParams {
     /// The artifact's id, as artifact_list answers it.
     pub id: String,
@@ -1602,6 +1721,20 @@ pub trait Backend: Send + Sync {
     fn ask_create(&self, principal: &Principal, params: AskParams) -> Result<Value, RpcError>;
     fn plan_set(&self, session: &str, params: PlanSetParams) -> Result<Value, RpcError>;
     fn artifact(&self, principal: &Principal, op: crate::artifacts::Op) -> Result<Value, RpcError>;
+    fn history_list(&self, principal: &Principal, params: HistoryListParams) -> Result<Value, RpcError>;
+    fn history_restore(&self, principal: &Principal, params: HistoryRestoreParams) -> Result<Value, RpcError>;
+    fn backstop_list(&self, principal: &Principal, params: BackstopListParams) -> Result<Value, RpcError>;
+    fn backstop_restore(&self, principal: &Principal, params: BackstopRestoreParams) -> Result<Value, RpcError>;
+    fn rescue_list(&self, principal: &Principal, params: RescueListParams) -> Result<Value, RpcError>;
+    fn rescue_restore(&self, principal: &Principal, params: RescueRestoreParams) -> Result<Value, RpcError>;
+    fn session_relations(&self, principal: &Principal, params: RelationsParams) -> Result<Value, RpcError>;
+    fn chat_requests(&self, principal: &Principal, params: ChatRequestsParams) -> Result<Value, RpcError>;
+    fn chat_request_accept(&self, principal: &Principal, params: ChatRequestAcceptParams) -> Result<Value, RpcError>;
+    fn chat_request_discard(&self, principal: &Principal, params: ChatRequestDiscardParams) -> Result<Value, RpcError>;
+    fn session_unlink(&self, principal: &Principal, params: SessionUnlinkParams) -> Result<Value, RpcError>;
+    fn shared_list(&self, principal: &Principal, params: SharedListParams) -> Result<Value, RpcError>;
+    fn shared_add(&self, principal: &Principal, params: SharedFileParams) -> Result<Value, RpcError>;
+    fn shared_keep(&self, principal: &Principal, params: SharedFileParams) -> Result<Value, RpcError>;
     fn artifact_list(&self) -> Result<Value, RpcError>;
     fn artifact_rename(&self, params: ArtifactRenameParams) -> Result<Value, RpcError>;
     fn artifact_delete(&self, params: ArtifactDeleteParams) -> Result<Value, RpcError>;
@@ -2160,6 +2293,48 @@ pub mod tests {
         }
         fn second_opinion_list(&self, _: &Principal, p: SecondOpinionListParams) -> Result<Value, RpcError> {
             Ok(json!({ "folder": p.folder }))
+        }
+        fn history_list(&self, _: &Principal, _: HistoryListParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn history_restore(&self, _: &Principal, _: HistoryRestoreParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn backstop_list(&self, _: &Principal, _: BackstopListParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn backstop_restore(&self, _: &Principal, _: BackstopRestoreParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn rescue_list(&self, _: &Principal, _: RescueListParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn rescue_restore(&self, _: &Principal, _: RescueRestoreParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn session_relations(&self, _: &Principal, _: RelationsParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn chat_requests(&self, _: &Principal, _: ChatRequestsParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn chat_request_accept(&self, _: &Principal, _: ChatRequestAcceptParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn chat_request_discard(&self, _: &Principal, _: ChatRequestDiscardParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn session_unlink(&self, _: &Principal, _: SessionUnlinkParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn shared_list(&self, _: &Principal, _: SharedListParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn shared_add(&self, _: &Principal, _: SharedFileParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn shared_keep(&self, _: &Principal, _: SharedFileParams) -> Result<Value, RpcError> {
+            Ok(json!({}))
         }
         fn artifact_list(&self) -> Result<Value, RpcError> {
             Ok(json!([]))
@@ -2899,10 +3074,10 @@ pub mod tests {
     }
 
     #[test]
-    fn a_chat_cannot_make_or_break_a_session_link() {
+    fn a_chat_cannot_make_a_session_link_outright() {
         let server = stub_server();
         let chat = Principal::Session(Caller::Chat("s1".into()));
-        for name in ["session.link", "session.unlink", "links.link", "links.unlink"] {
+        for name in ["session.link", "links.link", "links.unlink"] {
             let err = server
                 .dispatch(0, &chat, &request(name, json!({"a": "s1", "b": "s2"})))
                 .unwrap_err();
@@ -3219,6 +3394,17 @@ pub mod tests {
                 "checkpoint.revert",
                 "session.spawn",
                 "attachment.write",
+                "history.list",
+                "history.restore",
+                "backstop.list",
+                "backstop.restore",
+                "rescue.list",
+                "rescue.restore",
+                "session.relations",
+                "chat.requests",
+                "shared.list",
+                "shared.add",
+                "shared.keep",
                 "artifact.list",
                 "artifact.rename",
                 "ask.answer",

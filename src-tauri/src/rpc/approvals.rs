@@ -158,6 +158,50 @@ pub enum Draft {
         /// The artifact's id, as passed to artifact.delete.
         id: String,
     },
+    #[serde(rename = "history.restore")]
+    HistoryRestore {
+        /// The file, as passed to history.restore.
+        path: String,
+        /// The saved version, as passed to history.restore.
+        ts: u64,
+    },
+    #[serde(rename = "backstop.restore")]
+    BackstopRestore {
+        /// The worktree, as passed to backstop.restore.
+        worktree: String,
+        /// The backstop, as passed to backstop.restore.
+        ts: u64,
+    },
+    #[serde(rename = "rescue.restore")]
+    RescueRestore {
+        /// The repository the copy was kept in.
+        repo: String,
+        /// The kept copy, as passed to rescue.restore.
+        id: String,
+    },
+    #[serde(rename = "chat.request.accept")]
+    ChatRequestAccept {
+        /// The chat session the message waits for.
+        session: String,
+        /// The waiting message.
+        id: String,
+        /// Also link the two chats.
+        link: bool,
+    },
+    #[serde(rename = "chat.request.discard")]
+    ChatRequestDiscard {
+        /// The chat session the message waits for.
+        session: String,
+        /// The waiting message.
+        id: String,
+    },
+    #[serde(rename = "session.unlink")]
+    SessionUnlink {
+        /// One linked chat session.
+        a: String,
+        /// The other.
+        b: String,
+    },
     #[serde(rename = "session.close")]
     SessionClose {
         /// The live chat session's id, as passed to session.close.
@@ -185,6 +229,12 @@ impl Draft {
             Draft::ProjectRemove { .. } => "project.remove",
             Draft::ChatDelete { .. } => "chat.delete",
             Draft::ArtifactDelete { .. } => "artifact.delete",
+            Draft::HistoryRestore { .. } => "history.restore",
+            Draft::BackstopRestore { .. } => "backstop.restore",
+            Draft::RescueRestore { .. } => "rescue.restore",
+            Draft::ChatRequestAccept { .. } => "chat.request.accept",
+            Draft::ChatRequestDiscard { .. } => "chat.request.discard",
+            Draft::SessionUnlink { .. } => "session.unlink",
             Draft::SessionClose { .. } => "session.close",
         }
     }
@@ -198,6 +248,12 @@ impl Draft {
                 | Draft::ProjectRemove { .. }
                 | Draft::ChatDelete { .. }
                 | Draft::ArtifactDelete { .. }
+                | Draft::HistoryRestore { .. }
+                | Draft::BackstopRestore { .. }
+                | Draft::RescueRestore { .. }
+                | Draft::ChatRequestAccept { .. }
+                | Draft::ChatRequestDiscard { .. }
+                | Draft::SessionUnlink { .. }
                 | Draft::SessionClose { .. }
         )
     }
@@ -219,6 +275,19 @@ impl Draft {
             Draft::ChatDelete { folder } => Draft::ChatDelete {
                 folder: settled_path(&folder),
             },
+            Draft::HistoryRestore { path, ts } => Draft::HistoryRestore {
+                path: settled_path(&path),
+                ts,
+            },
+            Draft::BackstopRestore { worktree, ts } => Draft::BackstopRestore {
+                worktree: settled_path(&worktree),
+                ts,
+            },
+            Draft::RescueRestore { repo, id } => Draft::RescueRestore {
+                repo: settled_path(&repo),
+                id,
+            },
+            Draft::SessionUnlink { a, b } if b < a => Draft::SessionUnlink { a: b, b: a },
             other => other,
         }
     }
@@ -265,6 +334,17 @@ impl Draft {
             Draft::ProjectRemove { path } => format!("deleting the project folder {path} from disk"),
             Draft::ChatDelete { folder } => format!("deleting the chat at {folder} and the files it made"),
             Draft::ArtifactDelete { id } => format!("deleting the artifact {id} and every version of it"),
+            Draft::HistoryRestore { path, ts } => format!("writing the version saved at {ts} over {path}"),
+            Draft::BackstopRestore { worktree, ts } => {
+                format!("putting {worktree} back to the backstop taken at {ts}")
+            }
+            Draft::RescueRestore { repo, id } => format!("restoring the kept copy {id} in {repo} as a worktree"),
+            Draft::ChatRequestAccept { session, id, link } => {
+                let and_link = if *link { " and linking the two chats" } else { "" };
+                format!("delivering the waiting message {id} to {session}{and_link}")
+            }
+            Draft::ChatRequestDiscard { session, id } => format!("discarding the waiting message {id} for {session}"),
+            Draft::SessionUnlink { a, b } => format!("unlinking the chats {a} and {b}"),
             Draft::SessionClose { id } => format!("closing the chat {id}"),
         }
     }

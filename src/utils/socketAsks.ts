@@ -35,6 +35,12 @@ export type AskApproval = { project?: string; submodule_path?: string; display_n
   | { action: "project.remove"; path: string }
   | { action: "chat.delete"; folder: string }
   | { action: "artifact.delete"; id: string }
+  | { action: "history.restore"; path: string; ts: number }
+  | { action: "backstop.restore"; worktree: string; ts: number }
+  | { action: "rescue.restore"; repo: string; id: string }
+  | { action: "chat.request.accept"; session: string; id: string; link: boolean }
+  | { action: "chat.request.discard"; session: string; id: string }
+  | { action: "session.unlink"; a: string; b: string }
   | { action: "session.close"; id: string }
 );
 

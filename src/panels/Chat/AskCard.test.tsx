@@ -256,6 +256,53 @@ describe("an approval card", () => {
     expect(screen.getByText("Delete the artifact Release notes")).toBeTruthy();
   });
 
+  it("names the file a local history restore writes over", () => {
+    render(() => <AskCard here="worker" ask={approvalAsk({ action: "history.restore", path: "/w/a.ts", ts: 0 })} />);
+    expect(screen.getByText(`Put back /w/a.ts as saved ${new Date(0).toLocaleString()}`)).toBeTruthy();
+  });
+
+  it("names the worktree a backstop restore puts back", () => {
+    render(() => <AskCard here="worker" ask={approvalAsk({ action: "backstop.restore", worktree: "/w", ts: 60 })} />);
+    expect(screen.getByText(`Put /w back to its backup from ${new Date(60_000).toLocaleString()}`)).toBeTruthy();
+  });
+
+  it("names the rescue copy and the repo it comes back in", () => {
+    render(() => <AskCard here="worker" ask={approvalAsk({ action: "rescue.restore", repo: "/r", id: "k-1" })} />);
+    expect(screen.getByText("Restore the rescue copy k-1")).toBeTruthy();
+    expect(screen.getByText("It comes back as a new worktree of /r")).toBeTruthy();
+  });
+
+  it("shows the waiting message an accept delivers and says when it links", () => {
+    render(() => (
+      <AskCard
+        here="worker"
+        ask={approvalAsk({
+          action: "chat.request.accept",
+          session: "s-2",
+          id: "q1",
+          link: true,
+          display_name: "Planner: can you take the API half?",
+        })}
+      />
+    ));
+    expect(screen.getByText("Deliver a waiting message to s-2 and link the two chats")).toBeTruthy();
+    expect(screen.getByText("Planner: can you take the API half?")).toBeTruthy();
+  });
+
+  it("names the message a discard drops and the chats an unlink parts", () => {
+    render(() => (
+      <>
+        <AskCard here="worker" ask={approvalAsk({ action: "chat.request.discard", session: "s-2", id: "q1" })} />
+        <AskCard
+          here="worker"
+          ask={approvalAsk({ action: "session.unlink", a: "s-1", b: "s-2", display_name: "Planner and Builder" })}
+        />
+      </>
+    ));
+    expect(screen.getByText("Discard a waiting message to s-2")).toBeTruthy();
+    expect(screen.getByText("Unlink Planner and Builder")).toBeTruthy();
+  });
+
   it("names the chat a close would end, falling back to its id", () => {
     render(() => <AskCard here="worker" ask={approvalAsk({ action: "session.close", id: "s-9" })} />);
     expect(screen.getByText("Close the chat s-9")).toBeTruthy();

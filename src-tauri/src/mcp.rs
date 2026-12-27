@@ -15,8 +15,9 @@ use crate::rpc::table::{self, Method};
 
 // Under codex-acp's 300s kill of a tool call, see [[concept_blocking_tool_call_ceiling]].
 const BLOCKING_CALL_TIMEOUT_SECS: u64 = 240;
-const PATH_ARGS: [&str; 11] = [
+const PATH_ARGS: [&str; 12] = [
     "folder",
+    "repo",
     "project",
     "path",
     "worktree",

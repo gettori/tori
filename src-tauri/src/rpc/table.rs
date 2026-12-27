@@ -25,12 +25,15 @@ use super::server::{
 };
 use super::server::{
     ArtifactCreateParams, ArtifactDeleteParams, ArtifactEditParams, ArtifactReadParams, ArtifactRenameParams,
-    ArtifactUpdateParams, AttemptNewParams, ChatCallParams, ChatDeleteParams, ChatNewParams, FolderAttachParams,
-    FolderDetachParams, FolderNewParams, IssueForgetParams, IssueRecordParams, IssueReposParams, IssueReposSetParams,
-    PrCommentParams, PrListParams, PrNumberParams, PrThreadReplyParams, PrThreadResolveParams, PrThreadsParams,
-    ProjectIconSetParams, ProjectMoveParams, ProjectRemoveParams, RunStartParams, RunStopParams,
-    SecondOpinionListParams, SecondOpinionRunParams, SpaceOrderParams, SpaceParams, TopicIdParams, TopicIssueParams,
-    TopicMemberAddParams, TopicMemberDemoteParams, TopicMemberMoveParams, TopicMemberOrderParams, TopicMemberParams,
+    ArtifactUpdateParams, AttemptNewParams, BackstopListParams, BackstopRestoreParams, ChatCallParams,
+    ChatDeleteParams, ChatNewParams, ChatRequestAcceptParams, ChatRequestDiscardParams, ChatRequestsParams,
+    FolderAttachParams, FolderDetachParams, FolderNewParams, HistoryListParams, HistoryRestoreParams,
+    IssueForgetParams, IssueRecordParams, IssueReposParams, IssueReposSetParams, PrCommentParams, PrListParams,
+    PrNumberParams, PrThreadReplyParams, PrThreadResolveParams, PrThreadsParams, ProjectIconSetParams,
+    ProjectMoveParams, ProjectRemoveParams, RelationsParams, RescueListParams, RescueRestoreParams, RunStartParams,
+    RunStopParams, SecondOpinionListParams, SecondOpinionRunParams, SessionUnlinkParams, SharedFileParams,
+    SharedListParams, SpaceOrderParams, SpaceParams, TopicIdParams, TopicIssueParams, TopicMemberAddParams,
+    TopicMemberDemoteParams, TopicMemberMoveParams, TopicMemberOrderParams, TopicMemberParams,
     TopicMemberRelocateParams, TopicMemberRenameParams, TopicNewParams, TopicRenameParams, TopicSpaceParams,
 };
 
@@ -1115,6 +1118,178 @@ pub static METHODS: &[Method] = &[
         },
     },
     Method {
+        name: "history.list",
+        description: "A file's saved versions in local history, newest first, each with the ts history.restore takes. Empty for a file nothing saved.",
+        params: schema::<HistoryListParams>,
+        callers: ANYONE_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: true,
+        call: |b, p, v| b.history_list(p, params(v)?),
+    },
+    Method {
+        name: "history.restore",
+        description: "Write a saved version from local history over the file on disk. Nothing is staged. It asks the person first: from a background session or a terminal tab, pass the approval_id of an approval ask (ask_create) whose draft is `{action: \"history.restore\", path, ts}` with the same values.",
+        params: schema::<HistoryRestoreParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: Some(|v| {
+            let p: HistoryRestoreParams = params(v)?;
+            Ok((Draft::HistoryRestore { path: p.path, ts: p.ts }, p.approval_id))
+        }),
+        read_only: false,
+        call: |b, p, v| b.history_restore(p, params(v)?),
+    },
+    Method {
+        name: "backstop.list",
+        description: "A worktree's backstops, the snapshots Tori takes before a change of many files, oldest first, each with the ts backstop.restore takes.",
+        params: schema::<BackstopListParams>,
+        callers: ANYONE_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: true,
+        call: |b, p, v| b.backstop_list(p, params(v)?),
+    },
+    Method {
+        name: "backstop.restore",
+        description: "Put a whole worktree back to a backstop. Refused once the branch has moved since it was taken. It asks the person first: from a background session or a terminal tab, pass the approval_id of an approval ask (ask_create) whose draft is `{action: \"backstop.restore\", worktree, ts}` with the same values.",
+        params: schema::<BackstopRestoreParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: Some(|v| {
+            let p: BackstopRestoreParams = params(v)?;
+            Ok((Draft::BackstopRestore { worktree: p.worktree, ts: p.ts }, p.approval_id))
+        }),
+        read_only: false,
+        call: |b, p, v| b.backstop_restore(p, params(v)?),
+    },
+    Method {
+        name: "rescue.list",
+        description: "The rescue copies kept in a project, newest first: the uncommitted files and commits of a worktree deleted with work in it, each with the id rescue.restore takes.",
+        params: schema::<RescueListParams>,
+        callers: ANYONE_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: true,
+        call: |b, p, v| b.rescue_list(p, params(v)?),
+    },
+    Method {
+        name: "rescue.restore",
+        description: "Bring a rescue copy back as a new worktree, on its old branch when that moves nothing, and answer its folder. The copy is used up. It asks the person first: from a background session or a terminal tab, pass the approval_id of an approval ask (ask_create) whose draft is `{action: \"rescue.restore\", repo, id}` with the same values.",
+        params: schema::<RescueRestoreParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: Some(|v| {
+            let p: RescueRestoreParams = params(v)?;
+            Ok((Draft::RescueRestore { repo: p.repo, id: p.id }, p.approval_id))
+        }),
+        read_only: false,
+        call: |b, p, v| b.rescue_restore(p, params(v)?),
+    },
+    Method {
+        name: "session.relations",
+        description: "The sessions a chat is related to: who started it, what it started, its links, and who steered or prompted it.",
+        params: schema::<RelationsParams>,
+        callers: ANYONE_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: true,
+        call: |b, p, v| b.session_relations(p, params(v)?),
+    },
+    Method {
+        name: "chat.requests",
+        description: "The messages waiting for a chat: sent by sessions it is not related to, held until a person delivers or discards them.",
+        params: schema::<ChatRequestsParams>,
+        callers: ANYONE_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: true,
+        call: |b, p, v| b.chat_requests(p, params(v)?),
+    },
+    Method {
+        name: "chat.request.accept",
+        description: "Deliver a waiting message to its chat, and with link the two chats can message and read each other from then on. It asks the person first: from a background session or a terminal tab, pass the approval_id of an approval ask (ask_create) whose draft is `{action: \"chat.request.accept\", session, id, link}` with the same values.",
+        params: schema::<ChatRequestAcceptParams>,
+        callers: LOCAL_AND_AGENTS,
+        refusal: Some("delivering a message to a chat that did not ask for it is the person's call, from the Mac"),
+        outward: false,
+        confirm: Some(|v| {
+            let p: ChatRequestAcceptParams = params(v)?;
+            Ok((Draft::ChatRequestAccept { session: p.session, id: p.id, link: p.link }, p.approval_id))
+        }),
+        read_only: false,
+        call: |b, p, v| b.chat_request_accept(p, params(v)?),
+    },
+    Method {
+        name: "chat.request.discard",
+        description: "Drop a waiting message unread. It asks the person first: from a background session or a terminal tab, pass the approval_id of an approval ask (ask_create) whose draft is `{action: \"chat.request.discard\", session, id}` with the same values.",
+        params: schema::<ChatRequestDiscardParams>,
+        callers: LOCAL_AND_AGENTS,
+        refusal: Some("dropping a message to a chat is the person's call, from the Mac"),
+        outward: false,
+        confirm: Some(|v| {
+            let p: ChatRequestDiscardParams = params(v)?;
+            Ok((Draft::ChatRequestDiscard { session: p.session, id: p.id }, p.approval_id))
+        }),
+        read_only: false,
+        call: |b, p, v| b.chat_request_discard(p, params(v)?),
+    },
+    Method {
+        name: "session.unlink",
+        description: "Unlink two linked chats, so their agents need a person again to reach each other. It asks the person first: from a background session or a terminal tab, pass the approval_id of an approval ask (ask_create) whose draft is `{action: \"session.unlink\", a, b}` with the same values.",
+        params: schema::<SessionUnlinkParams>,
+        callers: LOCAL_AND_AGENTS,
+        refusal: Some("breaking a link between chats is the person's call, from the Mac"),
+        outward: false,
+        confirm: Some(|v| {
+            let p: SessionUnlinkParams = params(v)?;
+            Ok((Draft::SessionUnlink { a: p.a, b: p.b }, p.approval_id))
+        }),
+        read_only: false,
+        call: |b, p, v| b.session_unlink(p, params(v)?),
+    },
+    Method {
+        name: "shared.list",
+        description: "A project's shared files: each entry in its shared folder and, per worktree, whether it is linked there, missing, or shadowed by a file of the worktree's own.",
+        params: schema::<SharedListParams>,
+        callers: ANYONE_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: true,
+        call: |b, p, v| b.shared_list(p, params(v)?),
+    },
+    Method {
+        name: "shared.add",
+        description: "Share a file or folder git does not track: it moves into the project's shared folder and every worktree gets a link to it. Answers how many worktrees it reached.",
+        params: schema::<SharedFileParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: false,
+        call: |b, p, v| b.shared_add(p, params(v)?),
+    },
+    Method {
+        name: "shared.keep",
+        description: "Stop sharing an entry and keep it as a real file in the worktree named; every other worktree's link is dropped. Answers how many links went.",
+        params: schema::<SharedFileParams>,
+        callers: NOT_WORKERS_AND_DEVICES,
+        refusal: None,
+        outward: false,
+        confirm: None,
+        read_only: false,
+        call: |b, p, v| b.shared_keep(p, params(v)?),
+    },
+    Method {
         name: "artifact.list",
         description: "Every artifact in the Library, newest first: its id, title, kind, where it lists (a project, a space or Home), the chat or session that made it, its versions, and whether that chat or session is still there.",
         params: no_params,
@@ -1742,13 +1917,24 @@ pub fn find(name: &str) -> Option<&'static Method> {
 mod tests {
     use super::*;
 
-    // A link is a person's say-so; a method here would hand it to any agent.
+    // A link is a person's say-so, so a method that changes one waits for their Approve.
     #[test]
-    fn no_method_makes_or_breaks_a_session_link() {
-        let touches =
-            |n: &str| n.starts_with("session.link") || n.starts_with("session.unlink") || n.starts_with("links.");
-        let found: Vec<&str> = METHODS.iter().map(|m| m.name).filter(|n| touches(n)).collect();
-        assert!(found.is_empty(), "{found:?}");
+    fn a_session_link_is_made_or_broken_only_after_the_person_says_so() {
+        let touches = |n: &str| {
+            n.starts_with("session.link")
+                || n.starts_with("session.unlink")
+                || n.starts_with("links.")
+                || n == "chat.request.accept"
+        };
+        let found: Vec<&Method> = METHODS.iter().filter(|m| touches(m.name)).collect();
+        assert_eq!(
+            found.iter().map(|m| m.name).collect::<Vec<_>>(),
+            ["chat.request.accept", "session.unlink"]
+        );
+        for m in found {
+            assert!(m.confirm.is_some(), "{}", m.name);
+            assert!(!m.callers.contains(&CallerKind::Outside), "{}", m.name);
+        }
     }
 
     #[test]
