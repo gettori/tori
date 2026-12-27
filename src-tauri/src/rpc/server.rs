@@ -1012,6 +1012,31 @@ pub struct ArtifactReadParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct PackParams {
+    /// The pack's kind.
+    pub kind: crate::packs::Kind,
+    /// The pack's id in the catalog.
+    pub id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutConvertParams {
+    /// The project folder, a plain clone.
+    pub project: String,
+    /// From an Approve on an approval ask for this call; a background session or a terminal tab needs one.
+    pub approval_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutUndoParams {
+    /// The project folder a conversion was begun in.
+    pub project: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct HistoryListParams {
     /// The file, by its absolute path in a worktree.
     pub path: String,
@@ -1735,6 +1760,10 @@ pub trait Backend: Send + Sync {
     fn shared_list(&self, principal: &Principal, params: SharedListParams) -> Result<Value, RpcError>;
     fn shared_add(&self, principal: &Principal, params: SharedFileParams) -> Result<Value, RpcError>;
     fn shared_keep(&self, principal: &Principal, params: SharedFileParams) -> Result<Value, RpcError>;
+    fn pack_list(&self) -> Result<Value, RpcError>;
+    fn pack_change(&self, method: &str, params: PackParams) -> Result<Value, RpcError>;
+    fn layout_convert(&self, params: LayoutConvertParams) -> Result<Value, RpcError>;
+    fn layout_undo(&self, params: LayoutUndoParams) -> Result<Value, RpcError>;
     fn artifact_list(&self) -> Result<Value, RpcError>;
     fn artifact_rename(&self, params: ArtifactRenameParams) -> Result<Value, RpcError>;
     fn artifact_delete(&self, params: ArtifactDeleteParams) -> Result<Value, RpcError>;
@@ -2335,6 +2364,18 @@ pub mod tests {
         }
         fn shared_keep(&self, _: &Principal, _: SharedFileParams) -> Result<Value, RpcError> {
             Ok(json!({}))
+        }
+        fn pack_list(&self) -> Result<Value, RpcError> {
+            Ok(json!({}))
+        }
+        fn pack_change(&self, method: &str, p: PackParams) -> Result<Value, RpcError> {
+            Ok(json!({ "method": method, "id": p.id }))
+        }
+        fn layout_convert(&self, p: LayoutConvertParams) -> Result<Value, RpcError> {
+            Ok(json!({ "project": p.project }))
+        }
+        fn layout_undo(&self, p: LayoutUndoParams) -> Result<Value, RpcError> {
+            Ok(json!({ "project": p.project }))
         }
         fn artifact_list(&self) -> Result<Value, RpcError> {
             Ok(json!([]))
@@ -3405,6 +3446,12 @@ pub mod tests {
                 "shared.list",
                 "shared.add",
                 "shared.keep",
+                "packs.catalog",
+                "packs.install",
+                "packs.update",
+                "packs.remove",
+                "layout.convert",
+                "layout.undo",
                 "artifact.list",
                 "artifact.rename",
                 "ask.answer",

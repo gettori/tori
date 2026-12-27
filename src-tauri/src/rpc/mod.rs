@@ -322,6 +322,57 @@ pub fn window_listening() {
     OPENS_HEARD.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
+type LayoutReply = std::sync::mpsc::SyncSender<Result<Value, String>>;
+static LAYOUT_REPLIES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u64, LayoutReply>>> =
+    std::sync::LazyLock::new(Default::default);
+static LAYOUT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+// A conversion moves every file of a large checkout, and waits its turn behind any git write queued.
+pub(crate) const LAYOUT_WAIT: std::time::Duration = std::time::Duration::from_secs(280);
+
+#[tauri::command]
+pub fn layout_reply(id: u64, result: Option<Value>, error: Option<String>) {
+    let reply = LAYOUT_REPLIES.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+    if let Some(reply) = reply {
+        let _ = reply.send(error.map_or_else(|| Ok(result.unwrap_or(Value::Null)), Err));
+    }
+}
+
+// Convert and its undo run in the sidebar, which alone knows the unsaved files
+// and moves the tabs, so the call waits for its reply.
+fn layout_in_sidebar(app: &AppHandle, params: Value) -> Result<Value, frame::RpcError> {
+    let id = LAYOUT_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    LAYOUT_REPLIES.lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
+    let mut event = params;
+    event["id"] = json!(id);
+    let sent = app.emit("layout://convert", event);
+    let outcome = match sent {
+        Ok(()) => rx.recv_timeout(LAYOUT_WAIT).unwrap_or_else(|_| {
+            Err(
+                "the conversion has not finished yet and may still finish: look at the project before calling again"
+                    .into(),
+            )
+        }),
+        Err(e) => Err(e.to_string()),
+    };
+    LAYOUT_REPLIES.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+    outcome.map_err(|e| frame::RpcError::new(frame::REFUSED, e))
+}
+
+fn pack_in_app(app: &AppHandle, method: &str, params: &Value) -> Result<Value, frame::RpcError> {
+    use tauri::Manager;
+    let bad = || frame::RpcError::new(frame::INVALID_PARAMS, "kind and id");
+    let kind: crate::packs::Kind = serde_json::from_value(params["kind"].clone()).map_err(|_| bad())?;
+    let id = params["id"].as_str().ok_or_else(bad)?.to_string();
+    let lsp = app.state::<crate::lsp::LspState>();
+    let done = match method {
+        "packs.install" => crate::packs::manage::packs_install(app.clone(), lsp, kind, id).map(|n| json!(n)),
+        "packs.update" => crate::packs::manage::packs_update(app.clone(), lsp, kind, id).map(|n| json!(n)),
+        _ => crate::packs::packs_remove(app.clone(), lsp, kind, id).map(|()| json!({})),
+    };
+    done.map_err(|e| frame::RpcError::new(frame::REFUSED, e))
+}
+
 fn screen(app: &AppHandle) -> window::Answers {
     let app = app.clone();
     window::Answers {
@@ -334,7 +385,7 @@ fn screen(app: &AppHandle) -> window::Answers {
                 .emit(OPEN_EVENT, params)
                 .map(|_| json!({}))
                 .map_err(|e| frame::RpcError::new(frame::INTERNAL_ERROR, e.to_string())),
-            "window.reveal" | "chat.draft" | "chat.draft.check"
+            "window.reveal" | "chat.draft" | "chat.draft.check" | "layout.convert"
                 if !OPENS_HEARD.load(std::sync::atomic::Ordering::SeqCst) =>
             {
                 Err(frame::RpcError::new(frame::REFUSED, "the Tori window is still loading"))
@@ -366,6 +417,9 @@ fn screen(app: &AppHandle) -> window::Answers {
                     .map(|report| json!(report))
                     .map_err(|e| frame::RpcError::new(frame::REFUSED, e))
             }
+            "layout.convert" => layout_in_sidebar(&app, params),
+            "packs.catalog" => Ok(json!(crate::packs::catalog::packs_catalog(app.clone(), false))),
+            "packs.install" | "packs.update" | "packs.remove" => pack_in_app(&app, method, &params),
             "run.after_setup" => {
                 let (project, worktree) = (params["project"].as_str(), params["worktree"].as_str());
                 let (Some(project), Some(worktree)) = (project, worktree) else {

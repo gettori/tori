@@ -303,6 +303,11 @@ describe("an approval card", () => {
     expect(screen.getByText("Unlink Planner and Builder")).toBeTruthy();
   });
 
+  it("names the project a layout convert moves", () => {
+    render(() => <AskCard here="worker" ask={approvalAsk({ action: "layout.convert", project: "/work/app" })} />);
+    expect(screen.getByText("Convert /work/app to the worktree layout")).toBeTruthy();
+  });
+
   it("names the chat a close would end, falling back to its id", () => {
     render(() => <AskCard here="worker" ask={approvalAsk({ action: "session.close", id: "s-9" })} />);
     expect(screen.getByText("Close the chat s-9")).toBeTruthy();

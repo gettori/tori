@@ -41,6 +41,7 @@ export type AskApproval = { project?: string; submodule_path?: string; display_n
   | { action: "chat.request.accept"; session: string; id: string; link: boolean }
   | { action: "chat.request.discard"; session: string; id: string }
   | { action: "session.unlink"; a: string; b: string }
+  | { action: "layout.convert"; project: string }
   | { action: "session.close"; id: string }
 );
 
