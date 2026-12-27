@@ -1193,6 +1193,10 @@ mod tests {
         assert_eq!(parsed.as_object().unwrap().len(), 2);
         assert_eq!(parsed["permissions"], json!({ "allow": crate::rpc::mcp_allow(false) }));
         assert_eq!(parsed["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+        // Tool names are pinned above, and one of them, session_model, names a model.
+        let mut rest = parsed.clone();
+        rest["permissions"]["allow"] = json!([]);
+        let text = rest.to_string();
         for forbidden in [
             "setting-sources",
             "settingSources",

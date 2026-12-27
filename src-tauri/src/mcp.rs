@@ -32,7 +32,11 @@ const PATH_ARGS: [&str; 12] = [
 // An agent reaches for the git and gh it knows unless told; a hint, not a gate.
 const INSTRUCTIONS: &str = "Tori runs this session. Where Tori has a tool for an action, use it instead of the shell: \
 worktree_new to make a worktree (not git worktree add), session_spawn to start another agent, \
-pr_create, pr_push, review_submit and pr_merge for pull requests (not gh pr), ask_create to ask the user. \
+pr_create, pr_push, review_submit and pr_merge for pull requests (not gh pr), ask_create to ask the user, \
+the topic_ tools for Topics, run_start and run_stop for a worktree's run command, \
+and window_open or chat_draft to show the user something in Tori. \
+A tool that deletes, restores or writes over something, or changes a link between chats, asks the user first: \
+from a background session or a terminal tab, get an approval for that exact draft with ask_create and pass its approval_id. \
 Tori's tools keep its sidebar, the project's setup command, approvals and checkpoints in step, and the shell skips them. \
 A tool that refuses says why: follow that rather than doing the same thing from the shell. \
 Working through a plan of several steps, publish it with plan_set and send it again as each step starts and finishes, \
@@ -366,6 +370,12 @@ mod tests {
         assert!(instructions.contains("worktree_new") && instructions.contains("not gh pr"));
         assert!(instructions.contains("no user authority"));
         assert!(instructions.contains("artifact_create"));
+        assert!(
+            instructions.contains("topic_")
+                && instructions.contains("run_start")
+                && instructions.contains("window_open")
+        );
+        assert!(instructions.contains("asks the user first"));
         assert_eq!(replies[1]["result"], json!({}));
     }
 
